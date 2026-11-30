@@ -50,20 +50,23 @@ rpm -Uvh --test ./google-chrome-stable_current_x86_64.rpm
 
 在开发工作台添加 OPC UA 来源。若 KingIOServer 和平台部署在同一台机器，使用 `opc.tcp://127.0.0.1:37800`。新增测点时填写来源 ID、NodeId 和数据类型，保存并应用后连接。文林街液位示例为 `ns=2;s=文林街_液位`，类型为 FLOAT。
 
-KingHistorian 使用已授权的只读业务账号。首次启动时可在启动平台的同一终端执行以下命令。若两套服务部署在不同机器，将回环地址换为实际历史网关地址。
+KingHistorian 使用已授权的只读业务账号。在 root 终端执行以下命令启动平台。地址填写 KingHistorian 业务查询网关，工程 ID 和工程 GUID 可从现场交接记录取得。已经启动的平台先在原终端按 `Ctrl+C` 退出。
 
 ```bash
-export HMI_KH_URL='http://127.0.0.1:8686'
-read -rp 'KingHistorian 账号: ' HMI_KH_USER
-read -rsp 'KingHistorian 密码: ' HMI_KH_PASSWORD
-printf '\n'
-read -rp '工程 ID: ' HMI_KH_PROJECT_ID
-read -rp '工程 GUID: ' HMI_KH_PROJECT_GUID
-export HMI_KH_USER HMI_KH_PASSWORD HMI_KH_PROJECT_ID HMI_KH_PROJECT_GUID
-bash ./dalian-app/start.sh
+runuser -u dalianhmi -- bash -c '
+  set -e
+  read -rp "KingHistorian 业务网关地址: " HMI_KH_URL
+  read -rp "KingHistorian 工程 ID: " HMI_KH_PROJECT_ID
+  read -rp "KingHistorian 工程 GUID: " HMI_KH_PROJECT_GUID
+  read -rp "KingHistorian 账号: " HMI_KH_USER
+  read -rsp "KingHistorian 密码: " HMI_KH_PASSWORD
+  echo
+  export HMI_KH_URL HMI_KH_PROJECT_ID HMI_KH_PROJECT_GUID HMI_KH_USER HMI_KH_PASSWORD
+  exec bash /opt/dalian-hmi/dalian-app/start.sh
+'
 ```
 
-在 OPC UA 点位里填写对应的 KingHistorian 测点 ID。交接记录中文林街液位的测点 ID 为 `576460752303423511`。运行端从「历史」打开「KingHistorian 历史」，可查询明细、步进采样和分时统计。
+在「变量管理」编辑 OPC UA 点位，填写对应的 KingHistorian 测点 ID 后保存。交接记录中文林街液位的测点 ID 为 `576460752303423511`。开发态从「外数据 → KingHistorian 历史」打开，运行态从「历史 → KingHistorian 历史」打开，可查询明细、步进采样和分时统计。启动参数只对本次进程有效。
 
 ## 数据目录
 

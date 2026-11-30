@@ -14,12 +14,17 @@ const screen = {
   'kind': 'hourly',
   'revision': 1,
 };
+const historian = {
+  'id': 'kinghistorian-gateway',
+  'name': 'KingHistorian 历史',
+  'kind': 'kinghistorian',
+};
 
 class ExternalApi implements PlatformApi {
   final calls = <String>[];
   final bodies = <Json>[];
   Completer<Json>? pending;
-  bool fail = false;
+  bool fail = false, historianEnabled = false;
   @override
   Future<Json> request(
     String method,
@@ -29,6 +34,25 @@ class ExternalApi implements PlatformApi {
   }) async {
     calls.add('$method $path');
     if (body is Map) bodies.add(Map<String, dynamic>.from(body));
+    if (path == '/api/v1/external/screens/kinghistorian-gateway/stations') {
+      return {
+        'items': [
+          {'id': 'liquid-level', 'name': '文林街液位', 'station': 'IO-1'},
+        ],
+      };
+    }
+    if (path == '/api/v1/external/screens/kinghistorian-gateway/query') {
+      return {
+        'series': [
+          {
+            'name': 'history',
+            'rows': [
+              {'time': '2026-11-30T05:20:00Z', 'quality': 3, 'value': 2.95},
+            ],
+          },
+        ],
+      };
+    }
     if (path.endsWith('/stations')) {
       return {
         'items': [
@@ -67,7 +91,7 @@ class ExternalApi implements PlatformApi {
     if (path.endsWith('/screens')) {
       return method == 'GET'
           ? {
-              'items': [screen],
+              'items': [screen, if (historianEnabled) historian],
             }
           : {...body as Json, 'id': 'new', 'revision': 1};
     }
@@ -103,6 +127,41 @@ Future<void> mount(WidgetTester t, Widget child) async {
 }
 
 void main() {
+  testWidgets('source management opens the configured KingHistorian query', (
+    t,
+  ) async {
+    final api = ExternalApi();
+    final catalog = ExternalCatalog(api, canDevelop: true);
+    Json? opened;
+    await mount(
+      t,
+      ExternalSources(catalog: catalog, onOpen: (screen) => opened = screen),
+    );
+    expect(find.textContaining('请在平台启动环境设置'), findsOneWidget);
+    expect(find.text('打开历史查询'), findsNothing);
+    api.historianEnabled = true;
+    await catalog.load();
+    await t.pumpAndSettle();
+    await t.tap(find.text('打开历史查询'));
+    expect(opened, historian);
+    await mount(
+      t,
+      ExternalWorkspace(
+        catalog: catalog,
+        screen: opened,
+        onOpen: (_) {},
+        development: true,
+      ),
+    );
+    expect(find.text('IO-1 / 文林街液位'), findsWidgets);
+    await t.tap(find.text('查询'));
+    await t.pumpAndSettle();
+    expect(api.bodies.last, containsPair('point_id', 'liquid-level'));
+    expect(find.text('2.95'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    catalog.dispose();
+  });
+
   testWidgets(
     'external sidebar loads configuration without opening SQL or changing station',
     (t) async {

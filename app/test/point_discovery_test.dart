@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_hmi/features/point_discovery.dart';
@@ -201,6 +202,55 @@ void main() {
       expect(api.batches.single.single['writable'], isFalse);
     },
   );
+
+  testWidgets('OPC UA batch saves 48 nodes with repeated server names', (
+    tester,
+  ) async {
+    final api = DiscoveryApi();
+    final longName = List.filled(85, '温').join();
+    api.catalogue['a'] = [
+      {
+        ...api.item('ns=2;i=50300', 'STRING'),
+        'name': 'ProjectProperty',
+        'topic': '',
+      },
+      for (var i = 0; i < 45; i++)
+        {
+          ...api.item('ns=2;i=${50315 + i}', 'STRING'),
+          'name': 'DeviceProperty',
+          'topic': '',
+          'browse_path': '/热站/设备$i/DeviceProperty',
+        },
+      for (var i = 0; i < 2; i++)
+        {...api.item('ns=2;s=温度$i', 'FLOAT'), 'name': longName, 'topic': ''},
+    ];
+    api.rows.add(
+      api.point('existing', 'A')..['name'] = 'DeviceProperty (ns=2;i=50315)',
+    );
+    await openDiscovery(tester, api, protocol: 'opcua');
+    expect(find.textContaining('/热站/设备0/DeviceProperty'), findsOneWidget);
+    expect(find.text('添加选中 (48)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('discovery-add')));
+    await tester.pumpAndSettle();
+    final batch = api.batches.single;
+    final names = batch.map((row) => row['name'] as String).toSet();
+    expect(batch, hasLength(48));
+    expect(names, hasLength(48));
+    expect(
+      names,
+      containsAll([
+        'ProjectProperty',
+        'DeviceProperty (ns=2;i=50315 #2)',
+        'DeviceProperty (ns=2;i=50316)',
+      ]),
+    );
+    expect(names.every((name) => utf8.encode(name).length <= 256), isTrue);
+    expect(
+      batch.map((row) => row['source_path']),
+      orderedEquals(api.catalogue['a']!.map((row) => row['path'])),
+    );
+    expect(api.applied, 0);
+  });
 
   testWidgets(
     'question and comma alternatives select matches, changing source resets old choices',

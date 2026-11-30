@@ -59,6 +59,28 @@ class _DiscoveryChoice {
   bool get existing => (row['existing_id'] ?? '') != '';
 }
 
+String _uniqueOPCUAName(String name, String nodeId, Set<String> used) {
+  final label = utf8.encode(nodeId).length <= 80 ? nodeId : '';
+  for (var index = 1; ; index++) {
+    final identifier = label.isEmpty
+        ? '$index'
+        : index == 1
+        ? label
+        : '$label #$index';
+    final suffix = ' ($identifier)';
+    var available = 256 - utf8.encode(suffix).length;
+    final prefix = StringBuffer();
+    for (final rune in name.runes) {
+      final character = String.fromCharCode(rune);
+      available -= utf8.encode(character).length;
+      if (available < 0) break;
+      prefix.write(character);
+    }
+    final candidate = '${prefix.toString().trimRight()}$suffix';
+    if (used.add(candidate)) return candidate;
+  }
+}
+
 class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
   static const pageSize = 200;
   final search = TextEditingController();
@@ -372,16 +394,17 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
       final current = objects(
         (await widget.api.request('GET', '/api/v1/points'))['items'],
       );
-      final names = current
-          .where((p) => p['station'] == target)
-          .map((p) => p['name'])
-          .toSet();
-      final inputs = <Json>[];
+      final names = <String>{
+        for (final p in current)
+          if (p['station'] == target) '${p['name']}',
+      };
       final mappings = <String, Json>{
         for (final p in current)
           if (p['source_type'] == sourceType && p['source_id'] == sourceId)
             jsonEncode([p['topic'] ?? '', p['source_path']]): p,
       };
+      final pending = <_DiscoveryChoice>[];
+      final defaultNameCounts = <String, int>{};
       for (final choice in selected) {
         final row = choice.row;
         final existing =
@@ -399,10 +422,34 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
         if (name.isEmpty || utf8.encode(name).length > 256) {
           throw FormatException('请修改变量名称：${row['path']}（名称最多 256 字节）。');
         }
-        if (!names.add(name)) throw FormatException('站点内名称重复：$name。请点击铅笔修改名称。');
         if (!['BOOL', 'INT', 'FLOAT', 'STRING'].contains(choice.type)) {
           throw FormatException('请确认变量类型：$name');
         }
+        pending.add(choice);
+        if (isOPCUA && !choice.editedName) {
+          defaultNameCounts.update(
+            name,
+            (count) => count + 1,
+            ifAbsent: () => 1,
+          );
+        } else if (!names.add(name)) {
+          throw FormatException('站点内名称重复：$name。请点击铅笔修改名称。');
+        }
+      }
+      final namesToDisambiguate = <String>{};
+      for (final entry in defaultNameCounts.entries) {
+        if (entry.value > 1 || !names.add(entry.key)) {
+          namesToDisambiguate.add(entry.key);
+        }
+      }
+      final inputs = <Json>[];
+      for (final choice in pending) {
+        final row = choice.row;
+        final original = choice.name.trim();
+        final name =
+            !choice.editedName && namesToDisambiguate.contains(original)
+            ? _uniqueOPCUAName(original, '${row['path']}', names)
+            : original;
         inputs.add({
           'station': target,
           'name': name,
@@ -438,6 +485,13 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
 
   Widget row(_DiscoveryChoice choice) {
     final r = choice.row;
+    final path = '${r['path']}';
+    final hierarchy = '${r['browse_path'] ?? ''}';
+    final address = isOPCUA
+        ? hierarchy.isEmpty
+              ? path
+              : '$path · $hierarchy'
+        : '$path · ${r['topic']}';
     final enabled = !locked && !choice.existing;
     final quality = switch (r['quality']) {
       'good' => '正常',
@@ -474,9 +528,9 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 Tooltip(
-                  message: '${r['path']}\n主题：${r['topic']}',
+                  message: isOPCUA ? address : '$path\n主题：${r['topic']}',
                   child: Text(
-                    '${r['path']} · ${r['topic']}',
+                    address,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -684,7 +738,7 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
                           const SizedBox(height: 10),
                           Text(
                             isOPCUA
-                                ? '浏览服务器的变量和 NodeId。类型按读取结果识别，数值默认浮点，可修改。'
+                                ? '显示变量、NodeId 和浏览路径。类型可修改，批量添加时自动区分同名节点。'
                                 : '发现所选来源已发布的变量；未发布的变量暂无法发现。类型按收到的值识别，数值默认浮点，可修改。',
                             style: const TextStyle(fontSize: 12),
                           ),

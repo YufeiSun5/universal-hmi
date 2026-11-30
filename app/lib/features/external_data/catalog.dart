@@ -13,6 +13,7 @@ const externalKinds = {
   'comparison': '同期对比',
   'detail': '历史明细',
   'trend': '历史趋势',
+  'kinghistorian': '历史网关',
   'standard': '历史查询',
   'alarm': '历史报警',
 };
@@ -171,12 +172,7 @@ class _ExternalDataPanelState extends State<ExternalDataPanel> {
           (widget.kinds?.contains('energy') == true
                   ? c.energyScreens
                   : widget.development
-                  ? c.screens.where(
-                      (s) => !const {
-                        'intensity',
-                        'kinghistorian',
-                      }.contains(s['kind']),
-                    )
+                  ? c.screens.where((s) => s['kind'] != 'intensity')
                   : c.historyScreens)
               .where(
                 (s) => widget.kinds != null

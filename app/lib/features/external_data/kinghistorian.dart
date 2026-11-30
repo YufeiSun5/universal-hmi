@@ -269,7 +269,9 @@ class _KingHistorianWorkspaceState extends State<KingHistorianWorkspace> {
           if (loading || busy) const LinearProgressIndicator(),
           if (error != null) Text(error!, style: TextStyle(color: c.error)),
           if (!loading && error == null && points.isEmpty)
-            const Text('暂无已绑定且有权查看的测点'),
+            const Text(
+              '暂无已绑定且有权查看的测点。请在 OPC UA 点位中填写 KingHistorian 测点 ID 后刷新。',
+            ),
           if (result != null && rows.isEmpty) const Text('所选范围没有历史数据'),
           if (result?['truncated'] == true)
             const Text('已显示 1000 条，请缩小时间范围查看其他记录。'),

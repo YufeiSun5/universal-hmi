@@ -1,5 +1,7 @@
 # 当前上下文
 
+2026-11-30 大连 v3 修复 OPC UA 同名节点批量添加，扫描可见浏览路径。开发态外数据可查看 KingHistorian 网关配置状态并打开已配置的历史画面。[更新说明](.ai/docs/dalian-opcua-gis-update.md)。
+
 2026-11-30 大连扫描反馈诊断确认现场截图中的来源表缺少新版扫描按钮。v2 更新包包含已验后端和新 Web，保留现有工程目录。单 OPC UA 来源一键开始扫描，错误在窗口内直接呈现。[更新说明](.ai/docs/dalian-opcua-gis-update.md)。
 
 2026-11-30 大连现场更新补 OPC UA 扫描与 GIS 离线二维降级。提供 Linux 平台更新脚本与独立包，现场现有工程继续使用 data-pg。[更新说明](.ai/docs/dalian-opcua-gis-update.md)。

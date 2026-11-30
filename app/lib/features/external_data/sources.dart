@@ -101,6 +101,9 @@ class _ExternalSourcesState extends State<ExternalSources> {
     listenable: widget.catalog,
     builder: (context, _) {
       final c = widget.catalog;
+      final historian = c.screens
+          .where((screen) => screen['kind'] == 'kinghistorian')
+          .firstOrNull;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -137,7 +140,7 @@ class _ExternalSourcesState extends State<ExternalSources> {
           const Padding(
             padding: EdgeInsets.fromLTRB(18, 0, 18, 14),
             child: Text(
-              '独立历史查询 · 直接连接外部 SQL Server · 首批支持 KIOHistory 站区采样结构',
+              '连接 KingHistorian 历史网关或 SQL Server 历史库。',
               style: TextStyle(fontSize: 12),
             ),
           ),
@@ -156,61 +159,77 @@ class _ExternalSourcesState extends State<ExternalSources> {
               ),
             ),
           Expanded(
-            child: c.sources.isEmpty
-                ? const Center(
-                    child: Text(
-                      '尚未配置外部数据源\n添加连接后，可基于同一数据源创建日报、明细和趋势画面。',
-                      textAlign: TextAlign.center,
+            child: ListView.separated(
+              itemCount: c.sources.length + 1,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                if (i == 0) {
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 6,
                     ),
-                  )
-                : ListView.separated(
-                    itemCount: c.sources.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final s = c.sources[i];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 14,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${s['name']}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '${s['host']}:${s['port']} / ${s['database']}  ·  ${s['encrypt'] == true ? '加密连接' : '未加密连接'}  ·  ${c.screens.where((v) => v['source_id'] == s['id']).length} 张画面',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                OutlinedButton(
-                                  onPressed: busy ? null : () => test(s),
-                                  child: const Text('测试连接'),
-                                ),
-                                OutlinedButton(
-                                  onPressed: busy ? null : () => edit(s),
-                                  child: const Text('编辑连接'),
-                                ),
-                                TextButton(
-                                  onPressed: busy ? null : () => remove(s),
-                                  child: const Text('删除'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                    leading: const Icon(Icons.history),
+                    title: const Text('KingHistorian 历史网关'),
+                    subtitle: Text(
+                      c.loading
+                          ? '正在读取配置…'
+                          : c.error != null
+                          ? '无法读取配置，可刷新外数据目录。'
+                          : historian == null
+                          ? '请在平台启动环境设置 KingHistorian 网关、工程标识和只读账号。'
+                          : '已加载网关配置。为 OPC UA 点位填写 KingHistorian 测点 ID 后即可查询。',
+                    ),
+                    trailing: historian == null
+                        ? null
+                        : OutlinedButton(
+                            onPressed: () => widget.onOpen(historian),
+                            child: const Text('打开历史查询'),
+                          ),
+                  );
+                }
+                final s = c.sources[i - 1];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
                   ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${s['name']}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${s['host']}:${s['port']} / ${s['database']}  ·  ${s['encrypt'] == true ? '加密连接' : '未加密连接'}  ·  ${c.screens.where((v) => v['source_id'] == s['id']).length} 张画面',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton(
+                            onPressed: busy ? null : () => test(s),
+                            child: const Text('测试连接'),
+                          ),
+                          OutlinedButton(
+                            onPressed: busy ? null : () => edit(s),
+                            child: const Text('编辑连接'),
+                          ),
+                          TextButton(
+                            onPressed: busy ? null : () => remove(s),
+                            child: const Text('删除'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
         ],
       );
