@@ -1,37 +1,56 @@
-# 大连市内工程 · Linux 部署
+# 大连市内工程 · 麒麟 Linux 离线部署
 
-部署目标为麒麟高级服务器操作系统 V10（Halberd）、Linux x86_64。交付包包含静态链接的 Go 后端、离线 Flutter Web 和 GIS 资源。首次启动使用独立数据目录，工艺画面、站点、数据总览行和外部数据连接从空配置开始。数据总览、外部数据及工艺画面编辑入口均可继续配置。
+适用部署机为麒麟高级服务器操作系统 V10、Linux x86_64。平台业务数据库使用随交付提供的 PostgreSQL 16.16。KingHistorian 单独提供现场历史查询，KingIOServer 提供 OPC UA 实时数据。
 
-## 安装与首次启动
+## 1. 准备文件
+
+| 文件 | 用途 |
+| --- | --- |
+| `dalian-unpack-linux-amd64` | Linux 单文件解压工具，支持 `.tar.gz`、`.tgz` 和 `.zip` |
+| `postgresql-16.16-linux-x86_64.tar.gz` | PostgreSQL 16.16 运行文件 |
+| `dalian-hmi-postgresql-linux-amd64.tar.gz` | 平台服务、离线 Web 和离线地图 |
+| `google-chrome-stable_current_x86_64.rpm` | Linux x86_64 Chrome，适用于有桌面环境和相关系统库的浏览器电脑 |
+| `GoogleChromeStandaloneEnterprise64.msi` | Windows 64 位 Chrome，适用于用 Windows 电脑操作系统的情况 |
+
+把解压工具、PostgreSQL 和平台包放在同一个普通 Linux 账号可读写的目录。PostgreSQL 需要以普通用户运行。当前若登录的是 `root`，请先通过 `su - 普通用户名` 切换到已有的普通账号，再在该账号的工作目录执行。浏览器安装只需要选择实际用于打开界面的电脑对应的一版。
+
+## 2. 解压 PostgreSQL 和平台
 
 ```bash
-sha256sum -c dalian-hmi-linux-amd64.tar.gz.sha256
-tar -xzf dalian-hmi-linux-amd64.tar.gz
-cd dalian-hmi-linux-amd64
-./universal-hmi-server \
-  --listen 127.0.0.1:18080 \
-  --public-origin http://127.0.0.1:18080 \
-  --identity --identity-local-setup \
-  --data-dir ./data --web-dir ./web
+chmod +x ./dalian-unpack-linux-amd64
+./dalian-unpack-linux-amd64 postgresql-16.16-linux-x86_64.tar.gz ./postgresql
+./dalian-unpack-linux-amd64 dalian-hmi-postgresql-linux-amd64.tar.gz ./dalian-app
 ```
 
-在本机浏览器打开 `http://127.0.0.1:18080`，创建首个管理员后登录。若在办公电脑上访问，可使用现场已有的 SSH 账号建立端口转发。
+解压目标目录以新目录创建。继续部署时保留目录名 `postgresql` 和 `dalian-app`，二者应位于同一级。
+
+## 3. 启动平台
+
+若首次启动就需要查历史，先按下一节设置 KingHistorian 环境变量，再运行以下命令。
+
+```bash
+bash ./dalian-app/start.sh
+```
+
+首次启动会初始化 `dalian-app/data-pg`，生成专用数据库账号及密码，并在 `127.0.0.1:15432` 启动该工程的 PostgreSQL。平台在 `127.0.0.1:18080` 启动。用 Chrome 打开该地址，创建首个管理员后登录。以后运行同一条启动命令即可。按 `Ctrl+C` 退出本次启动的本项目服务。整个流程无需重启系统。
+
+若从办公电脑打开界面，使用既有 SSH 账号转发端口，再在办公电脑的 Chrome 中打开 `http://127.0.0.1:18080`。
 
 ```bash
 ssh -N -L 18080:127.0.0.1:18080 <SSH账号>@<部署机地址>
 ```
 
-保持终端运行并在办公电脑打开同一回环地址。工程数据、账户和保存的业务配置位于 `./data`。后续换程序和 Web 资源时，使用同一个数据目录。服务启动探针可用 `curl -fsS http://127.0.0.1:18080/health` 检查。
+Linux 上使用 Chrome 前，可以先用下面的命令检查 RPM 依赖。该命令只检查安装条件。检查通过后使用管理员账号运行 `rpm -Uvh ./google-chrome-stable_current_x86_64.rpm`，并用普通图形会话启动浏览器。若部署机没有图形桌面，可在办公电脑上安装 Chrome。
 
-## OPC UA 实时
+```bash
+rpm -Uvh --test ./google-chrome-stable_current_x86_64.rpm
+```
 
-在开发工作台添加采集来源，选择 OPC UA，填入同机端点 `opc.tcp://127.0.0.1:37800`。添加站点和点位，点位选择 OPC UA，填写来源 ID、NodeId 和数据类型。保存后点击「应用配置」，再连接采集来源。文林街液位的现场样点可采用 `ns=2;s=文林街_液位`，类型为 FLOAT。站点坐标、其他 NodeId 及总览字段按现场清单录入。
+## 4. 配置 OPC UA 和 KingHistorian
 
-本轮以约一秒为周期分批读取已应用的 NodeId，支持现场验证的 Anonymous、None/None 端点。运行态保留时间戳并区分好质量、坏质量和断线。点位采集只读。
+在开发工作台添加 OPC UA 来源。若 KingIOServer 和平台部署在同一台机器，使用 `opc.tcp://127.0.0.1:37800`。新增测点时填写来源 ID、NodeId 和数据类型，保存并应用后连接。文林街液位示例为 `ns=2;s=文林街_液位`，类型为 FLOAT。
 
-## KingHistorian 历史
-
-给服务进程设置以下环境变量后启动。使用已获授权的只读业务账号，密码由进程管理器或交互输入提供。
+KingHistorian 使用已授权的只读业务账号。首次启动时可在启动平台的同一终端执行以下命令。若两套服务部署在不同机器，将回环地址换为实际历史网关地址。
 
 ```bash
 export HMI_KH_URL='http://127.0.0.1:8686'
@@ -41,8 +60,11 @@ printf '\n'
 read -rp '工程 ID: ' HMI_KH_PROJECT_ID
 read -rp '工程 GUID: ' HMI_KH_PROJECT_GUID
 export HMI_KH_USER HMI_KH_PASSWORD HMI_KH_PROJECT_ID HMI_KH_PROJECT_GUID
+bash ./dalian-app/start.sh
 ```
 
-在 OPC UA 点位配置里填入对应的「KingHistorian 测点 ID」。交接资料中文林街液位的测点 ID 是 `576460752303423511`。运行端从「历史」目录打开「KingHistorian 历史」，可查明细、步进和分时统计。明细可按质量和数值范围筛选。时间输入与显示为北京时间。KingHistorian 数值使用数据库原始值，点位实时倍率和偏移仅用于实时采集。普通用户须有该历史页面权限以及测点所属站点权限。
+在 OPC UA 点位里填写对应的 KingHistorian 测点 ID。交接记录中文林街液位的测点 ID 为 `576460752303423511`。运行端从「历史」打开「KingHistorian 历史」，可查询明细、步进采样和分时统计。
 
-曲线采用步进采样。原厂趋势采样仍待供货商处理。当前验证覆盖本地 OPC UA 服务、模拟 KingHistorian 网关以及 Ubuntu/WSL 上的 Linux x86_64 包启动。麒麟实体机和现场正式只读账号需要上线联调。
+## 数据目录
+
+`dalian-app/data-pg` 保存整个项目的 PostgreSQL 数据目录、数据库配置、账号和项目对象文件。后续升级应保留这一个目录。首次部署数据总览和外部数据入口可用，工艺画面、测点、站点及业务绑定按现场清单配置。发布包包含应用和依赖，现场数据及现场账号通过部署流程录入。
