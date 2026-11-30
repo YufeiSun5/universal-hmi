@@ -124,9 +124,10 @@ class _GisViewState extends State<GisView> {
 
   Future<void> checkResources() async {
     final response = await http
-        .get(base.resolve('imagery/manifest.json'))
+        .head(base.resolve('map.html'))
         .timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200 || jsonDecode(response.body) is! Map) {
+    if (response.statusCode != 200 ||
+        response.headers['content-type']?.startsWith('text/html') != true) {
       throw const FormatException('GIS resources unavailable');
     }
   }

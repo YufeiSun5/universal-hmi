@@ -1,5 +1,7 @@
 # 当前上下文
 
+2026-11-30 大连 v5 修复 GIS 打开前误查旧地球资源，KH 可按唯一名称关联已有 OPC UA 点位，并在保留查询范围和筛选条件的情况下翻页。
+
 2026-11-30 大连 v4 地图直接加载本地二维 Sentinel-2 瓦片，覆盖三区及周边，取消地球场景。站标交互沿用现有桥接，包含此前 OPC UA 和 KingHistorian 的更新。[更新说明](.ai/docs/dalian-opcua-gis-update.md)。
 
 2026-11-30 大连 v3 修复 OPC UA 同名节点批量添加，扫描可见浏览路径。开发态外数据可查看 KingHistorian 网关配置状态并打开已配置的历史画面。[更新说明](.ai/docs/dalian-opcua-gis-update.md)。

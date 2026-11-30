@@ -61,12 +61,16 @@ class _GisViewState extends State<GisView> {
         base = endpoint.resolve('gis/');
       }
       final client = newTransport();
-      final response = await client
-          .get(base.resolve('imagery/manifest.json'))
-          .timeout(const Duration(seconds: 12));
-      client.close();
-      if (response.statusCode != 200 || jsonDecode(response.body) is! Map) {
-        throw const FormatException('GIS 资源包不可用');
+      try {
+        final response = await client
+            .head(base.resolve('map.html'))
+            .timeout(const Duration(seconds: 12));
+        if (response.statusCode != 200 ||
+            response.headers['content-type']?.startsWith('text/html') != true) {
+          throw const FormatException('GIS 资源包不可用');
+        }
+      } finally {
+        client.close();
       }
       if (!mounted) return;
       await controller.initialize();

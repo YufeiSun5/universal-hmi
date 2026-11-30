@@ -4,12 +4,12 @@
 
 ## 现场更新
 
-将 `dalian-hmi-opcua-gis-v4-linux-amd64.tar.gz` 拷到麒麟机的 `/kl-query-test`。在现有平台的启动终端按 `Ctrl+C`，等平台和配套 PostgreSQL 退出，再在 root 终端执行：
+将 `dalian-hmi-opcua-gis-v5-linux-amd64.tar.gz` 拷到麒麟机的 `/kl-query-test`。在现有平台的启动终端按 `Ctrl+C`，等平台和配套 PostgreSQL 退出，再在 root 终端执行：
 
 ```bash
 cd /opt/dalian-hmi &&
-./dalian-unpack-linux-amd64 /kl-query-test/dalian-hmi-opcua-gis-v4-linux-amd64.tar.gz ./dalian-update-v4 &&
-bash ./dalian-update-v4/update.sh
+./dalian-unpack-linux-amd64 /kl-query-test/dalian-hmi-opcua-gis-v5-linux-amd64.tar.gz ./dalian-update-v5 &&
+bash ./dalian-update-v5/update.sh
 ```
 
 脚本会备份旧程序与 Web 文件。现有的 `data-pg` 继续作为工程数据目录。如果现场使用 KingHistorian，更新后沿用带网关参数的启动命令。仅使用实时数据时可执行 `runuser -u dalianhmi -- bash /opt/dalian-hmi/dalian-app/start.sh`。完成后在 Chrome 按 `Ctrl+Shift+R` 刷新。更新只需要重新启动本项目进程。
@@ -31,3 +31,7 @@ bash ./dalian-update-v4/update.sh
 ## KingHistorian 历史
 
 开发态「外数据 → 数据源管理」显示 KingHistorian 历史网关的配置状态，并可打开自带的历史查询页。网关和只读账号由平台启动环境配置，详见[配置 OPC UA 和 KingHistorian](dalian-linux-deployment.md#4-配置-opc-ua-和-kinghistorian)。
+
+历史页读取 KH 工程的测点目录，使用 OPC UA 点位名称或字符串 NodeId 唯一匹配 KH 测点名称或描述，比较时忽略空格、下划线及大小写。已手动指定的映射优先。匹配不唯一时仍可手动填写 KH 测点 ID。自动匹配供历史查询使用，无需重新应用实时配置。
+
+历史明细、步进采样和分时统计可在原所选范围内翻页。每次查询读取一个有界的时段，翻页保留日期、测点和过滤条件。

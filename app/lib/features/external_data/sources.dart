@@ -178,7 +178,7 @@ class _ExternalSourcesState extends State<ExternalSources> {
                           ? '无法读取配置，可刷新外数据目录。'
                           : historian == null
                           ? '请在平台启动环境设置 KingHistorian 网关、工程标识和只读账号。'
-                          : '已加载网关配置。为 OPC UA 点位填写 KingHistorian 测点 ID 后即可查询。',
+                          : '已加载网关配置。打开历史查询时，系统会自动关联名称唯一的 OPC UA 点位。',
                     ),
                     trailing: historian == null
                         ? null

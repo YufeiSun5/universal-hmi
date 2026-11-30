@@ -24,6 +24,15 @@ func ValidateOPCUANodeID(path string) error {
 	return nil
 }
 
+// OPCUAStringIdentifier returns a name only for an address with a string NodeId.
+func OPCUAStringIdentifier(path string) string {
+	node, err := ua.ParseNodeID(path)
+	if err == nil && node != nil && node.Type() == ua.NodeIDTypeString {
+		return node.StringID()
+	}
+	return ""
+}
+
 type OPCUASession struct {
 	client *opcua.Client
 	source string

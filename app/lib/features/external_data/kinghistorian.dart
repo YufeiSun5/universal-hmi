@@ -46,6 +46,9 @@ class _KingHistorianWorkspaceState extends State<KingHistorianWorkspace> {
   bool loading = true, busy = false;
   String? error;
   Json? result;
+  Json? appliedQuery;
+  List<String?> cursors = [null];
+  int page = 0;
 
   String get path => '/api/v1/external/screens/${widget.screenID}';
 
@@ -74,7 +77,10 @@ class _KingHistorianWorkspaceState extends State<KingHistorianWorkspace> {
       final items = objects(response['items']);
       setState(() {
         points = items;
-        pointID = items.isEmpty ? '' : items.first['id'] as String;
+        if (!items.any((item) => item['id'] == pointID)) {
+          pointID = items.isEmpty ? '' : items.first['id'] as String;
+          result = null;
+        }
       });
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -103,29 +109,47 @@ class _KingHistorianWorkspaceState extends State<KingHistorianWorkspace> {
       setState(() => error = '请输入有效的数值范围');
       return;
     }
+    await loadPage(
+      {
+        'point_id': pointID,
+        'mode': mode,
+        'from': start.toUtc().toIso8601String(),
+        'to': end.toUtc().toIso8601String(),
+        if (mode != 'history') 'interval_seconds': step,
+        if (mode == 'history') ...{
+          'quality': quality,
+          'minimum': low,
+          'maximum': high,
+        },
+      },
+      0,
+      [null],
+    );
+  }
+
+  Future<void> loadPage(Json criteria, int index, List<String?> anchors) async {
+    final anchor = anchors[index];
     setState(() {
       busy = true;
       error = null;
-      result = null;
+      if (!identical(criteria, appliedQuery)) result = null;
     });
     try {
       final response = await widget.api.request(
         'POST',
         '$path/query',
-        body: {
-          'point_id': pointID,
-          'mode': mode,
-          'from': start.toUtc().toIso8601String(),
-          'to': end.toUtc().toIso8601String(),
-          if (mode != 'history') 'interval_seconds': step,
-          if (mode == 'history') ...{
-            'quality': quality,
-            'minimum': low,
-            'maximum': high,
-          },
-        },
+        body: {...criteria, 'page_from': ?anchor},
       );
-      if (mounted) setState(() => result = response);
+      if (!mounted) return;
+      setState(() {
+        appliedQuery = criteria;
+        page = index;
+        cursors = [
+          ...anchors.take(index + 1),
+          if (response['next_from'] case final String next) next,
+        ];
+        result = response;
+      });
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
@@ -139,6 +163,7 @@ class _KingHistorianWorkspaceState extends State<KingHistorianWorkspace> {
     Map<String, String> choices,
     ValueChanged<String> change,
   ) => DropdownButtonFormField<String>(
+    key: ValueKey((label, value)),
     initialValue: choices.containsKey(value) ? value : null,
     isExpanded: true,
     decoration: InputDecoration(labelText: label),
@@ -269,12 +294,29 @@ class _KingHistorianWorkspaceState extends State<KingHistorianWorkspace> {
           if (loading || busy) const LinearProgressIndicator(),
           if (error != null) Text(error!, style: TextStyle(color: c.error)),
           if (!loading && error == null && points.isEmpty)
-            const Text(
-              '暂无已绑定且有权查看的测点。请在 OPC UA 点位中填写 KingHistorian 测点 ID 后刷新。',
+            const Text('暂无可查询的测点。系统会自动关联名称唯一的 OPC UA 点位，重名或未匹配的点位可手动指定。'),
+          if (result != null) ...[
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton(
+                  onPressed: busy || loading || page == 0
+                      ? null
+                      : () => loadPage(appliedQuery!, page - 1, cursors),
+                  child: const Text('上一页'),
+                ),
+                Text('第 ${page + 1} 页 · ${rows.length} 条'),
+                OutlinedButton(
+                  onPressed: busy || loading || page + 1 >= cursors.length
+                      ? null
+                      : () => loadPage(appliedQuery!, page + 1, cursors),
+                  child: const Text('下一页'),
+                ),
+              ],
             ),
-          if (result != null && rows.isEmpty) const Text('所选范围没有历史数据'),
-          if (result?['truncated'] == true)
-            const Text('已显示 1000 条，请缩小时间范围查看其他记录。'),
+            if (rows.isEmpty) const Text('本页时段没有历史数据'),
+          ],
           if (chart.any((row) => row['value'] != null))
             SizedBox(
               height: 200,
@@ -294,6 +336,7 @@ class _KingHistorianWorkspaceState extends State<KingHistorianWorkspace> {
             ], header: true),
             Expanded(
               child: ListView.builder(
+                key: ValueKey((appliedQuery, page)),
                 itemCount: rows.length,
                 itemBuilder: (context, index) {
                   final (group: group, row: row) = rows[index];

@@ -13,11 +13,13 @@ import (
 )
 
 type Client struct {
-	gateway  *gateway
-	user     string
-	password string
-	project  entry
-	slot     chan struct{}
+	gateway   *gateway
+	user      string
+	password  string
+	project   entry
+	slot      chan struct{}
+	tags      []Tag
+	tagsUntil time.Time
 }
 
 func New(address, user, password, projectID, projectGUID string) (*Client, error) {
@@ -57,6 +59,7 @@ type Request struct {
 	Quality  string    `json:"quality"`
 	Minimum  *float64  `json:"minimum"`
 	Maximum  *float64  `json:"maximum"`
+	PageFrom time.Time `json:"page_from"`
 }
 
 type Row struct {
@@ -72,8 +75,11 @@ type Series struct {
 }
 
 type Result struct {
-	Series    []Series `json:"series"`
-	Truncated bool     `json:"truncated"`
+	Series    []Series   `json:"series"`
+	Truncated bool       `json:"truncated"`
+	NextFrom  *time.Time `json:"next_from,omitempty"`
+	PageFrom  *time.Time `json:"page_from,omitempty"`
+	PageTo    *time.Time `json:"page_to,omitempty"`
 }
 
 const rowsLimit = 1000
@@ -81,26 +87,91 @@ const rowsLimit = 1000
 var aggregations = []string{"max", "min", "avg", "count", "sum", "range"}
 
 func (c *Client) Read(ctx context.Context, tag string, req Request) (Result, error) {
-	from, to := req.From.UTC().Truncate(time.Millisecond), req.To.UTC().Truncate(time.Millisecond)
-	if from.IsZero() || !to.After(from) || to.Sub(from) > 31*24*time.Hour {
+	start, to := req.From.UTC().Truncate(time.Millisecond), req.To.UTC().Truncate(time.Millisecond)
+	if start.IsZero() || !to.After(start) || to.Sub(start) > 31*24*time.Hour {
 		return Result{}, fmt.Errorf("请选择有效时间范围，最多 31 天")
 	}
-	conditions, names, err := conditionsFor(tag, req, from, to)
-	if err != nil {
-		return Result{}, err
+	from := start
+	if !req.PageFrom.IsZero() {
+		from = req.PageFrom.UTC().Truncate(time.Millisecond)
+		if from.Before(start) || from.After(to) {
+			return Result{}, fmt.Errorf("历史续页起点超出查询时间范围")
+		}
 	}
+	end := to
+	var next time.Time
+	if req.Interval >= 1 && req.Interval <= 86400 {
+		interval := time.Duration(req.Interval) * time.Second
+		switch req.Mode {
+		case "step":
+			if from.Sub(start)%interval != 0 {
+				return Result{}, fmt.Errorf("步进续页起点须对齐采样间隔")
+			}
+			boundary := from.Add(rowsLimit * interval)
+			if !boundary.After(to) {
+				next = boundary
+				end = boundary.Add(-interval)
+			}
+		case "stats":
+			// Keep calendar-aligned groups whole across page boundaries.
+			if !from.Equal(start) && !from.Equal(from.Truncate(interval)) {
+				return Result{}, fmt.Errorf("统计续页起点须对齐统计周期")
+			}
+			boundary := from.Truncate(interval).Add(rowsLimit * interval)
+			if !boundary.After(to) {
+				next = boundary
+				end = boundary.Add(-time.Millisecond)
+			}
+		}
+	}
+	for {
+		conditions, names, err := conditionsFor(tag, req, from, end)
+		if err != nil {
+			return Result{}, err
+		}
+		groups, err := c.query(ctx, 3102, conditions)
+		if err != nil {
+			return Result{}, err
+		}
+		result, err := normalizeResult(req.Mode, names, groups, from, end)
+		if err != nil {
+			return Result{}, err
+		}
+		fullHistoryPage := req.Mode == "history" && len(result.Series[0].Rows) >= rowsLimit
+		if !result.Truncated && !fullHistoryPage {
+			if !next.IsZero() {
+				result.NextFrom = &next
+			}
+			result.PageFrom, result.PageTo = &from, &end
+			return result, nil
+		}
+		// A truncated gateway response may arrive out of order. Requery a
+		// smaller complete interval before exposing any records from this page.
+		if req.Mode != "history" || !end.After(from) {
+			return Result{}, fmt.Errorf("KingHistorian 在单个采样时段内返回的数据超过分页容量")
+		}
+		end = from.Add((end.Sub(from) / 2).Truncate(time.Millisecond))
+		next = end.Add(time.Millisecond)
+	}
+}
+
+func (c *Client) query(ctx context.Context, dataType int, conditions []dictionary) ([][]record, error) {
 	select {
 	case c.slot <- struct{}{}:
 		defer func() { <-c.slot }()
 	case <-ctx.Done():
-		return Result{}, ctx.Err()
+		return nil, ctx.Err()
 	}
+	return c.queryLocked(ctx, dataType, conditions)
+}
+
+func (c *Client) queryLocked(ctx context.Context, dataType int, conditions []dictionary) ([][]record, error) {
 	if len(c.gateway.clientNumber) == 0 {
 		if err := c.gateway.login(ctx, c.user, c.password); err != nil {
-			return Result{}, err
+			return nil, err
 		}
 	}
-	groups, err := c.gateway.query(ctx, dict(c.project, dictsField("conditions", conditions...)))
+	groups, err := c.gateway.query(ctx, dataType, dict(c.project, dictsField("conditions", conditions...)))
 	if err != nil {
 		var status gatewayError
 		if errors.As(err, &status) {
@@ -109,9 +180,9 @@ func (c *Client) Read(ctx context.Context, tag string, req Request) (Result, err
 			cancel()
 			c.gateway.clientNumber = nil
 		}
-		return Result{}, err
+		return nil, err
 	}
-	return normalizeResult(req.Mode, names, groups, from, to)
+	return groups, nil
 }
 
 func conditionsFor(tag string, req Request, from, to time.Time) ([]dictionary, []string, error) {
@@ -134,14 +205,13 @@ func conditionsFor(tag string, req Request, from, to time.Time) ([]dictionary, [
 		fields := stringsField("returnfields", "$value", "$qualitystamp", "$timestamp", "$objectid", "$version")
 		return []dictionary{dict(integer("mode", 51), object, record, fields, integer("limit", rowsLimit+1))}, []string{"history"}, nil
 	case "step":
-		if req.Interval < 1 || req.Interval > 86400 || to.Sub(from)/(time.Duration(req.Interval)*time.Second) >= rowsLimit {
-			return nil, nil, fmt.Errorf("请增大步进间隔或缩小查询区间，最多返回 1000 点")
+		if req.Interval < 1 || req.Interval > 86400 {
+			return nil, nil, fmt.Errorf("步进间隔须为 1 至 86400 秒")
 		}
 		return []dictionary{dict(integer("cmdcode", 32), idsField("objectids", tag), start, end, integer("interval", req.Interval*1000))}, []string{"step"}, nil
 	case "stats":
-		if req.Interval < 60 || req.Interval > 86400 || req.Interval%60 != 0 ||
-			to.Sub(from) > rowsLimit*time.Duration(req.Interval)*time.Second {
-			return nil, nil, fmt.Errorf("统计周期须为整分钟，最多返回 1000 个时段")
+		if req.Interval < 60 || req.Interval > 86400 || req.Interval%60 != 0 {
+			return nil, nil, fmt.Errorf("统计周期须为 1 至 1440 整分钟")
 		}
 		group := dictField("grouptimeinterval", dict(integer("interval", req.Interval/60), integer("timeunit", 7)))
 		record := dictField("recordcondition", dict(integer("mode", 53), start, end))

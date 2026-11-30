@@ -127,12 +127,12 @@ func (g *gateway) logout(ctx context.Context) error {
 	return err
 }
 
-func (g *gateway) query(ctx context.Context, input dictionary) ([][]record, error) {
+func (g *gateway) query(ctx context.Context, dataType int, input dictionary) ([][]record, error) {
 	var reply gatewayReply
 	err := g.post(ctx, queryPath, envelope{
-		Header: g.header(516, 3, 3102),
+		Header: g.header(516, 3, dataType),
 		Data: map[string]dictionary{
-			"param": dict(integer("type", 3102), integer("cloudid", 0)),
+			"param": dict(integer("type", dataType), integer("cloudid", 0)),
 			"input": input,
 		},
 	}, &reply)

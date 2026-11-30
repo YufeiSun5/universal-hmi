@@ -42,12 +42,20 @@ class ExternalApi implements PlatformApi {
       };
     }
     if (path == '/api/v1/external/screens/kinghistorian-gateway/query') {
+      final second = (body as Json).containsKey('page_from');
       return {
+        if (!second) 'next_from': '2026-11-30T05:21:00Z',
         'series': [
           {
             'name': 'history',
             'rows': [
-              {'time': '2026-11-30T05:20:00Z', 'quality': 3, 'value': 2.95},
+              {
+                'time': second
+                    ? '2026-11-30T05:22:00Z'
+                    : '2026-11-30T05:20:00Z',
+                'quality': 3,
+                'value': second ? 2.5 : 2.95,
+              },
             ],
           },
         ],
@@ -157,6 +165,18 @@ void main() {
     await t.tap(find.text('查询'));
     await t.pumpAndSettle();
     expect(api.bodies.last, containsPair('point_id', 'liquid-level'));
+    expect(find.text('2.95'), findsOneWidget);
+    final originalQuery = api.bodies.last;
+    await t.tap(find.text('下一页'));
+    await t.pumpAndSettle();
+    expect(api.bodies.last, {
+      ...originalQuery,
+      'page_from': '2026-11-30T05:21:00Z',
+    });
+    expect(find.text('2.5'), findsOneWidget);
+    await t.tap(find.text('上一页'));
+    await t.pumpAndSettle();
+    expect(api.bodies.last, originalQuery);
     expect(find.text('2.95'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     catalog.dispose();
