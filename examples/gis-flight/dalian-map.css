@@ -1,0 +1,62 @@
+.dalian-map #globe::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #111c29eb 0, #111c296b 74px, transparent 152px);
+  pointer-events: none;
+}
+
+.dalian-map-controls {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  z-index: 8;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid #cadcec70;
+  border-radius: 9px;
+  background: #13252ce8;
+  color: #f2f7f8;
+  box-shadow: 0 2px 14px #12202c5c;
+}
+
+.dalian-map-controls button {
+  display: grid;
+  place-content: center;
+  width: 40px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  background: transparent;
+  font: 23px system-ui, sans-serif;
+}
+
+.dalian-map-controls button + button { border-left: 1px solid #b3c4ce40; }
+.dalian-map-controls button:hover { background: #6699a43b; }
+.dalian-map-controls button:focus-visible { outline-offset: -3px; }
+
+.dalian-map-legend {
+  position: absolute;
+  left: 18px;
+  bottom: 16px;
+  color: #e8f0f2;
+  font: 11px/1.45 system-ui, sans-serif;
+  text-shadow: 0 1px 4px #000, 0 1px 8px #000;
+  pointer-events: none;
+}
+
+#map-scale {
+  min-width: max-content;
+  margin-bottom: 4px;
+  padding: 0 3px;
+  border: 1px solid #e8f0f2;
+  border-top: 0;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .dalian-map-controls { right: 12px; bottom: 12px; }
+  .dalian-map-legend { left: 10px; bottom: 9px; font-size: 9px; }
+}

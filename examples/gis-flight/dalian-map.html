@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>大连市内 · 站区地图</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="flight.css">
+  <link rel="stylesheet" href="stations.css">
+  <link rel="stylesheet" href="dalian-map.css">
+  <script src="stations.js" defer></script>
+  <script src="flat-map.js" defer></script>
+  <script src="dalian-map.js" defer></script>
+</head>
+<body>
+  <main id="app" class="dalian-map">
+    <div id="globe"></div>
+    <div class="dalian-map-controls" role="group" aria-label="地图操作">
+      <button type="button" data-map-action="in" aria-label="放大" title="放大">+</button>
+      <button type="button" data-map-action="out" aria-label="缩小" title="缩小">−</button>
+      <button type="button" data-map-action="home" aria-label="回到三区" title="回到三区">⌂</button>
+    </div>
+    <div class="dalian-map-legend">
+      <div id="map-scale" aria-label="地图比例尺"></div>
+      <div>Copernicus Sentinel-2 · 2025.09　边界 DataV</div>
+    </div>
+    <div id="loading" role="status">正在加载大连地图…</div>
+    <div id="error" role="alert" hidden></div>
+  </main>
+</body>
+</html>

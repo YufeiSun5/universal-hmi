@@ -1,0 +1,15 @@
+Universal HMI / Dalian offline station map
+
+Contains modified Copernicus Sentinel data (2025). Sentinel-2 L2A true colour
+data acquired on 2025-09-29, reprojected to EPSG:3857 and encoded as WebP imagery.
+Original optical sampling: 10 m. Image resampling adds no observational detail.
+Scene checksums and URLs are in dalian-basemap/manifest.json.
+Licence: https://ewds.climate.copernicus.eu/licences/ec-sentinel
+COG provider: Element 84 / Earth Search, AWS Registry of Open Data
+https://registry.opendata.aws/sentinel-2-l2a-cogs/
+
+District overlay: Alibaba Cloud DataV GeoAtlas.
+The source and checksum are recorded in dalian-districts.geojson. Only
+Zhongshan, Xigang and Shahekou are shown as business-area boundaries.
+
+Station marker: supplied by the project owner for this project.
