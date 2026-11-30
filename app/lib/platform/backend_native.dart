@@ -117,7 +117,7 @@ Future<Process?> _launchBackend() async {
   return (
     dataDirectory: environment['HMI_DATA_DIR']?.isNotEmpty == true
         ? environment['HMI_DATA_DIR']!
-        : '$base/universal-hmi',
+        : '$base/universal-hmi-dalian',
     webDirectory: operatingSystem == 'macos'
         ? '$executableFolder/../Resources/web'
         : '$executableFolder/web',

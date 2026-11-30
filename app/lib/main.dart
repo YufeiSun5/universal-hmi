@@ -1377,8 +1377,12 @@ class _WorkspaceState extends State<Workspace> {
       widget.api,
       points,
       existing: existing,
+      defaultSource: existing == null
+          ? sources.where((s) => s['protocol'] == 'opcua').firstOrNull
+          : null,
       station: station.isEmpty ? null : station,
-      allowDiscovery: existing == null,
+      allowDiscovery:
+          existing == null && sources.any((s) => s['protocol'] != 'opcua'),
     );
     if (result == 'scan-source') {
       await scanVariables();
@@ -1397,11 +1401,12 @@ class _WorkspaceState extends State<Workspace> {
       if (created == null || !mounted) return;
       await _load();
     }
-    if (!mounted || sources.isEmpty) return;
+    final mqttSources = sources.where((s) => s['protocol'] != 'opcua').toList();
+    if (!mounted || mqttSources.isEmpty) return;
     final count = await discoverPoints(
       context,
       widget.api,
-      sources: sources,
+      sources: mqttSources,
       stations: stationNames.toList(),
       station: station,
       sourceId: sourceId,
@@ -6505,7 +6510,7 @@ class _WorkspaceState extends State<Workspace> {
                   if (r != null) await _load();
                 },
           icon: const Icon(Icons.add, size: 16),
-          label: const Text('添加 MQTT 来源'),
+          label: const Text('添加采集来源'),
         ),
       ]),
       const SizedBox(height: 8),
@@ -6523,19 +6528,22 @@ class _WorkspaceState extends State<Workspace> {
                   return ListTile(
                     title: Text(s['name'].toString()),
                     subtitle: Text(
-                      (runtime['standby_active'] as Map?)?[id] == true
+                      s['protocol'] == 'opcua'
+                          ? "${s['endpoint']}\n$state"
+                          : (runtime['standby_active'] as Map?)?[id] == true
                           ? "${s['standby']?['broker']} · 备用采集中"
                           : "${s['broker']} · ${s['topic']}\n$state",
                     ),
                     trailing: Wrap(
                       children: [
-                        TextButton.icon(
-                          onPressed: busy || !online
-                              ? null
-                              : () => scanVariables(sourceId: id),
-                          icon: const Icon(Icons.radar, size: 16),
-                          label: const Text('扫描变量'),
-                        ),
+                        if (s['protocol'] != 'opcua')
+                          TextButton.icon(
+                            onPressed: busy || !online
+                                ? null
+                                : () => scanVariables(sourceId: id),
+                            icon: const Icon(Icons.radar, size: 16),
+                            label: const Text('扫描变量'),
+                          ),
                         IconButton(
                           tooltip: '编辑来源',
                           onPressed: busy
@@ -6626,6 +6634,7 @@ String utcOffsetLabel(Duration offset) {
 }
 
 String sourceTypeLabel(String source) => switch (source) {
+  'opcua' => 'OPC UA',
   'manual' => '手工输入',
   'simulator' => '模拟采集',
   'virtual' => '计算变量',

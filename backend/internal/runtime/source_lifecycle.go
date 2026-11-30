@@ -173,7 +173,7 @@ func (e *Engine) invalidateSourceLocked(id string) {
 
 func (e *Engine) clearSourceSamplesLocked(id string) {
 	for _, p := range e.active {
-		if p.SourceType == "mqtt" && p.SourceID == id {
+		if p.External() && p.SourceID == id {
 			delete(e.live, p.ID)
 			delete(e.confirmed, p.ID)
 		}
@@ -181,12 +181,15 @@ func (e *Engine) clearSourceSamplesLocked(id string) {
 }
 
 type activeEndpoint struct {
-	connection *acquisition.Connection
-	lost       chan struct{}
-	standby    bool
+	close   func()
+	lost    chan struct{}
+	standby bool
 }
 
 func (e *Engine) openEndpoint(s acquisition.Source, r *sourceRun, standby bool) (*activeEndpoint, error) {
+	if s.Protocol == "opcua" {
+		return e.openOPCUA(s, r)
+	}
 	endpoint := s
 	if standby {
 		endpoint = standbySource(s)
@@ -252,7 +255,7 @@ func (e *Engine) openEndpoint(s acquisition.Source, r *sourceRun, standby bool) 
 		c.Close()
 		return nil, err
 	}
-	return &activeEndpoint{c, lost, standby}, nil
+	return &activeEndpoint{c.Close, lost, standby}, nil
 }
 
 func (e *Engine) manageSource(s acquisition.Source, r *sourceRun) {
@@ -260,7 +263,7 @@ func (e *Engine) manageSource(s acquisition.Source, r *sourceRun) {
 	first := true
 	defer func() {
 		if active != nil {
-			active.connection.Close()
+			active.close()
 		}
 		e.mu.Lock()
 		e.invalidateSourceLocked(s.ID)
@@ -326,12 +329,12 @@ func (e *Engine) manageSource(s acquisition.Source, r *sourceRun) {
 			e.invalidateSourceLocked(s.ID)
 			e.sourceState[s.ID] = "connecting"
 			e.mu.Unlock()
-			active.connection.Close()
+			active.close()
 			active = nil
 		case <-probe:
 			primary, err := e.openEndpoint(s, r, false)
 			if err == nil {
-				active.connection.Close()
+				active.close()
 				active = primary
 			}
 		}

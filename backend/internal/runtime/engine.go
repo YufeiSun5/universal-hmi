@@ -230,6 +230,11 @@ func (e *Engine) Apply() (string, error) {
 	programs := map[string]*vm.Program{}
 	index := map[string]points.Definition{}
 	for _, p := range rows {
+		if p.SourceType == "opcua" {
+			if err := acquisition.ValidateOPCUANodeID(p.SourcePath); err != nil {
+				return "", fmt.Errorf("%s: %w", p.Name, err)
+			}
+		}
 		index[p.ID] = p
 	}
 	seen := map[string]int{}
@@ -288,7 +293,7 @@ func (e *Engine) Apply() (string, error) {
 	e.pointIndex = index
 	e.inputIndex = map[inputKey][]points.Definition{}
 	for _, p := range rows {
-		if p.SourceType == "mqtt" {
+		if p.External() {
 			k := inputKey{p.SourceID, p.Topic, p.SourcePath}
 			e.inputIndex[k] = append(e.inputIndex[k], p)
 		}
@@ -321,7 +326,7 @@ func (e *Engine) snapshotLocked() map[string]any {
 		} else if !e.freshLocked(p, r, now) {
 			r.Quality = "stale"
 		}
-		if state, known := e.sourceState[p.SourceID]; p.SourceType == "mqtt" && known && state != "connected" {
+		if state, known := e.sourceState[p.SourceID]; p.External() && known && state != "connected" {
 			r.Quality = "offline"
 		}
 		values = append(values, r)
@@ -352,8 +357,19 @@ func (e *Engine) Sources(rows []acquisition.Source) error {
 	}
 	ids := map[string]bool{}
 	for _, s := range rows {
+		if s.ID == "" || ids[s.ID] {
+			return fmt.Errorf("invalid or duplicate source ID")
+		}
+		ids[s.ID] = true
+		if s.Protocol == "opcua" {
+			if !acquisition.ValidOPCUAEndpoint(s.Endpoint) || s.Broker != "" || s.Topic != "" ||
+				s.Standby != nil || s.ClientID != "" || s.Writer != "" || s.ACKTimeoutMS != 0 || s.RefreshMS != 0 {
+				return fmt.Errorf("invalid OPC UA source: configure an opc.tcp endpoint with a port")
+			}
+			continue
+		}
 		u, err := url.Parse(s.Broker)
-		if err != nil || u.Host == "" || (u.Scheme != "tcp" && u.Scheme != "ssl") || u.User != nil || s.ID == "" || s.Topic == "" || ids[s.ID] || (s.Protocol != "generic" && s.Protocol != "kep" && s.Protocol != "kingio") {
+		if err != nil || u.Host == "" || (u.Scheme != "tcp" && u.Scheme != "ssl") || u.User != nil || s.Topic == "" || (s.Protocol != "generic" && s.Protocol != "kep" && s.Protocol != "kingio") {
 			return fmt.Errorf("invalid source")
 		}
 		if s.ACKTimeoutMS < 0 || s.ACKTimeoutMS > 30000 || len(s.ClientID) > 128 || len(s.Writer) > 128 {
@@ -365,7 +381,6 @@ func (e *Engine) Sources(rows []acquisition.Source) error {
 		if err := validateStandby(s); err != nil {
 			return err
 		}
-		ids[s.ID] = true
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -416,7 +431,7 @@ func (e *Engine) ingest(p points.Definition, raw any, q string, source, now time
 	// timestamp to the oldest valid input's timestamp. Only external samples
 	// need the out-of-order guard; otherwise a virtual point can remain bad
 	// after its inputs recover.
-	if old, ok := e.live[p.ID]; ok && p.SourceType != "virtual" && !old.SourceTime.After(now.Add(5*time.Second)) && source.Before(old.SourceTime) {
+	if old, ok := e.live[p.ID]; ok && p.SourceType != "virtual" && !(p.SourceType == "opcua" && source.IsZero()) && !old.SourceTime.After(now.Add(5*time.Second)) && source.Before(old.SourceTime) {
 		return false
 	}
 	var value any = raw
@@ -553,7 +568,7 @@ func (e *Engine) SetRules(rules []Rule, contexts ...context.Context) error {
 func (e *Engine) good(id string, now time.Time) bool {
 	r, ok := e.live[id]
 	p, exists := e.pointIndex[id]
-	if state, known := e.sourceState[p.SourceID]; p.SourceType == "mqtt" && known && state != "connected" {
+	if state, known := e.sourceState[p.SourceID]; p.External() && known && state != "connected" {
 		return false
 	}
 	return ok && exists && r.Quality == "good" && e.freshLocked(p, r, now)
@@ -731,18 +746,26 @@ func (e *Engine) loop() {
 				if r.Generation != 0 && r.Generation != e.connectionGeneration[r.SourceID] {
 					continue
 				}
+				if r.ConfigVersion != "" && r.ConfigVersion != e.version {
+					continue
+				}
 				keys := []inputKey{{r.SourceID, r.Topic, r.Path}}
 				if r.Topic != "" {
 					keys = append(keys, inputKey{r.SourceID, "", r.Path})
 				}
 				for _, k := range keys {
 					for _, p := range e.inputIndex[k] {
+						if (p.SourceType == "opcua") != (r.ConfigVersion != "") {
+							continue
+						}
 						received := r.ReceivedTime
 						if received.IsZero() {
 							received = now
 						}
 						confirmed := r.Time
-						if e.kingIOLocked(p) {
+						if p.SourceType == "opcua" {
+							confirmed = received
+						} else if e.kingIOLocked(p) {
 							confirmed = time.Time{}
 							if !r.Retained {
 								confirmed = received

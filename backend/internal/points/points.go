@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -25,6 +26,7 @@ type Definition struct {
 	SourceType    string   `json:"source_type"`
 	SourceID      string   `json:"source_id"`
 	SourcePath    string   `json:"source_path"`
+	HistorianTag  string   `json:"historian_tag_id,omitempty"`
 	Unit          string   `json:"unit"`
 	ScaleFactor   float64  `json:"scale_factor"`
 	Offset        float64  `json:"offset"`
@@ -41,6 +43,17 @@ type Definition struct {
 	StaleMS       int      `json:"stale_ms"`
 }
 
+func (p Definition) External() bool { return p.SourceType == "mqtt" || p.SourceType == "opcua" }
+
+func (p Definition) sameSource(row Definition) bool {
+	return p.External() && p.SourceType == row.SourceType && p.SourceID == row.SourceID &&
+		p.Topic == row.Topic && p.SourcePath == row.SourcePath
+}
+
+func (p Definition) sourceIdentity() string {
+	return p.SourceType + "\x00" + p.SourceID + "\x00" + p.Topic + "\x00" + p.SourcePath
+}
+
 type CreateInput struct {
 	Station       string   `json:"station"`
 	Name          string   `json:"name"`
@@ -48,6 +61,7 @@ type CreateInput struct {
 	SourceType    string   `json:"source_type"`
 	SourceID      string   `json:"source_id"`
 	SourcePath    string   `json:"source_path"`
+	HistorianTag  string   `json:"historian_tag_id,omitempty"`
 	Unit          string   `json:"unit"`
 	ScaleFactor   *float64 `json:"scale_factor"`
 	Offset        float64  `json:"offset"`
@@ -114,7 +128,8 @@ func normalize(in CreateInput) (Definition, error) {
 		DataType:   strings.ToUpper(strings.TrimSpace(in.DataType)),
 		SourceType: strings.ToLower(strings.TrimSpace(in.SourceType)),
 		SourceID:   strings.TrimSpace(in.SourceID), SourcePath: strings.TrimSpace(in.SourcePath),
-		Unit: strings.TrimSpace(in.Unit), ScaleFactor: 1, Offset: in.Offset,
+		HistorianTag: strings.TrimSpace(in.HistorianTag),
+		Unit:         strings.TrimSpace(in.Unit), ScaleFactor: 1, Offset: in.Offset,
 		Topic: strings.TrimSpace(in.Topic), Writable: in.Writable, WriteTopic: strings.TrimSpace(in.WriteTopic),
 		RWMode: strings.ToUpper(strings.TrimSpace(in.RWMode)), WriteSourceID: strings.TrimSpace(in.WriteSourceID), WritePath: strings.TrimSpace(in.WritePath),
 		Min: in.Min, Max: in.Max, Expression: in.Expression, Inputs: append([]string(nil), in.Inputs...), StaleMS: in.StaleMS,
@@ -148,8 +163,20 @@ func normalize(in CreateInput) (Definition, error) {
 		if p.SourceID == "" || p.SourcePath == "" {
 			return p, fmt.Errorf("%w: mqtt requires source_id and source_path", ErrInvalid)
 		}
+	case "opcua":
+		if p.SourceID == "" || p.SourcePath == "" || p.Topic != "" || p.Writable || p.RWMode != "R" ||
+			p.WriteTopic != "" || p.WriteSourceID != "" || p.WritePath != "" {
+			return p, fmt.Errorf("%w: opcua requires source_id and NodeId and supports read only", ErrInvalid)
+		}
 	default:
 		return p, fmt.Errorf("%w: unsupported source_type", ErrInvalid)
+	}
+	if p.HistorianTag != "" {
+		tag, err := strconv.ParseUint(p.HistorianTag, 10, 64)
+		if err != nil || tag == 0 || p.SourceType != "opcua" {
+			return p, fmt.Errorf("%w: KingHistorian tag ID must be a positive decimal ID on an OPC UA point", ErrInvalid)
+		}
+		p.HistorianTag = strconv.FormatUint(tag, 10)
 	}
 	if math.IsNaN(p.ScaleFactor) || math.IsInf(p.ScaleFactor, 0) || p.ScaleFactor == 0 ||
 		math.IsNaN(p.Offset) || math.IsInf(p.Offset, 0) {
@@ -190,8 +217,7 @@ func (s *Service) Create(in CreateInput) (Definition, error) {
 		if row.Station == p.Station && row.Name == p.Name {
 			return p, fmt.Errorf("%w: point name already exists in station", ErrInvalid)
 		}
-		if p.SourceType == "mqtt" && row.SourceType == "mqtt" &&
-			row.SourceID == p.SourceID && row.Topic == p.Topic && row.SourcePath == p.SourcePath {
+		if p.sameSource(row) {
 			return p, fmt.Errorf("%w: source identity already exists", ErrInvalid)
 		}
 	}
@@ -268,7 +294,7 @@ func (s *Service) Update(id string, in CreateInput) (Definition, error) {
 			index = i
 			continue
 		}
-		if (row.Station == p.Station && row.Name == p.Name) || (p.SourceType == "mqtt" && row.SourceType == "mqtt" && row.SourceID == p.SourceID && row.Topic == p.Topic && row.SourcePath == p.SourcePath) {
+		if (row.Station == p.Station && row.Name == p.Name) || p.sameSource(row) {
 			return p, fmt.Errorf("%w: duplicate identity", ErrInvalid)
 		}
 	}
@@ -316,8 +342,8 @@ func (s *Service) CreateBatch(inputs []CreateInput) ([]Definition, error) {
 	names, identities := map[string]bool{}, map[string]bool{}
 	for _, p := range s.rows {
 		names[p.Station+"\x00"+p.Name] = true
-		if p.SourceType == "mqtt" {
-			identities[p.SourceID+"\x00"+p.Topic+"\x00"+p.SourcePath] = true
+		if p.External() {
+			identities[p.sourceIdentity()] = true
 		}
 	}
 	created := make([]Definition, 0, len(inputs))
@@ -327,12 +353,12 @@ func (s *Service) CreateBatch(inputs []CreateInput) ([]Definition, error) {
 			return nil, err
 		}
 		name := p.Station + "\x00" + p.Name
-		identity := p.SourceID + "\x00" + p.Topic + "\x00" + p.SourcePath
-		if names[name] || p.SourceType == "mqtt" && identities[identity] {
+		identity := p.sourceIdentity()
+		if names[name] || p.External() && identities[identity] {
 			return nil, fmt.Errorf("%w: duplicate identity", ErrInvalid)
 		}
 		names[name] = true
-		if p.SourceType == "mqtt" {
+		if p.External() {
 			identities[identity] = true
 		}
 		var id [12]byte

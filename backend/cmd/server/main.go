@@ -24,6 +24,7 @@ import (
 	"github.com/YufeiSun5/universal-hmi/backend/internal/equipment"
 	"github.com/YufeiSun5/universal-hmi/backend/internal/externaldata"
 	"github.com/YufeiSun5/universal-hmi/backend/internal/identity"
+	"github.com/YufeiSun5/universal-hmi/backend/internal/kinghistorian"
 	"github.com/YufeiSun5/universal-hmi/backend/internal/kpbridge"
 	"github.com/YufeiSun5/universal-hmi/backend/internal/materials"
 	"github.com/YufeiSun5/universal-hmi/backend/internal/networkaccess"
@@ -45,7 +46,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:18080", "listen address; non-loopback requires auth and TLS")
 	autoPort := flag.Bool("auto-port", false, "desktop only: use an OS-assigned loopback port when preferred port is unavailable")
 	endpointFile := flag.String("endpoint-file", "", "desktop only: write actual URL and PID to this per-launch file")
-	dataDir := flag.String("data-dir", ".local", "local configuration directory")
+	dataDir := flag.String("data-dir", ".local/dalian", "local configuration directory")
 	projectID := flag.String("project-id", "", "stable managed project identity supplied by the launcher")
 	webDir := flag.String("web-dir", "", "built Flutter Web directory")
 	devOrigin := flag.String("dev-origin", "", "exact allowed development browser origin")
@@ -298,6 +299,16 @@ func main() {
 		log.Fatal(err)
 	}
 	defer external.Close()
+	if address := os.Getenv("HMI_KH_URL"); address != "" {
+		historian, err := kinghistorian.New(address, os.Getenv("HMI_KH_USER"), os.Getenv("HMI_KH_PASSWORD"),
+			os.Getenv("HMI_KH_PROJECT_ID"), os.Getenv("HMI_KH_PROJECT_GUID"))
+		if err != nil {
+			log.Printf("KingHistorian 未启用: %v", err)
+		} else {
+			defer historian.Close()
+			external.SetHistorian(historian, service)
+		}
+	}
 	api := server.ExternalDataHandler(server.PlatformHandler(service, engine, files, *webDir, *devOrigin, screens), external, *devOrigin)
 	weatherCipher, err := projectsecret.OpenFile(filepath.Join(*dataDir, "cockpit", "weather.key"))
 	if err != nil {

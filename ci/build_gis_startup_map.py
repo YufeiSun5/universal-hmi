@@ -13,7 +13,7 @@ from PIL import Image
 
 def build(site, output):
     zoom = 13
-    bounds = [122.65, 39.42, 123.30, 40.02]
+    bounds = [121.46, 38.78, 121.90, 39.02]
     west, south, east, north = bounds
     size = 256 * 2**zoom
     def px(lon): return (lon + 180) / 360 * size
@@ -24,7 +24,7 @@ def build(site, output):
     hashes = {}
     for x in range(x0, x1+1):
         for y in range(y0, y1+1):
-            relative = f'imagery/zhuanghe/{zoom}/{x}/{y}.webp'
+            relative = f'imagery/dalian-core/{zoom}/{x}/{y}.webp'
             path = site / relative
             if not path.is_file():
                 raise ValueError(f'Missing source tile: {relative}')

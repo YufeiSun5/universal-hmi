@@ -23,6 +23,7 @@ type Source struct {
 	ID           string           `json:"id"`
 	Name         string           `json:"name"`
 	Broker       string           `json:"broker"`
+	Endpoint     string           `json:"endpoint,omitempty"`
 	Topic        string           `json:"topic"`
 	Protocol     string           `json:"protocol"`
 	ClientID     string           `json:"client_id,omitempty"`
@@ -38,15 +39,16 @@ type StandbyEndpoint struct {
 }
 
 type Raw struct {
-	SourceID     string
-	Topic        string
-	Path         string
-	Value        any
-	Quality      string
-	Time         time.Time
-	ReceivedTime time.Time
-	Retained     bool
-	Generation   uint64 // Set by the runtime connection owner, not by wire input.
+	SourceID      string
+	Topic         string
+	Path          string
+	Value         any
+	Quality       string
+	Time          time.Time
+	ReceivedTime  time.Time
+	Retained      bool
+	Generation    uint64 // Set by the runtime connection owner, not by wire input.
+	ConfigVersion string // OPC UA reads originate from the active point snapshot.
 }
 
 // KIOAuth is ephemeral connection configuration, never a persisted Source or

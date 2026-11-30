@@ -221,7 +221,7 @@ func (e *Engine) Discovery(id, query string, offset, limit int) (DiscoveryPage, 
 	// Check saved definitions, including drafts and wildcard-topic mappings.
 	existing := map[inputKey][2]string{}
 	for _, p := range e.Points.List() {
-		if p.SourceType == "mqtt" && p.SourceID == id {
+		if p.External() && p.SourceID == id {
 			existing[inputKey{id, p.Topic, p.SourcePath}] = [2]string{p.ID, p.Station}
 		}
 	}

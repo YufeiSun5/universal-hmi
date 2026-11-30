@@ -24,6 +24,7 @@ func (s *Service) Visible(ctx context.Context) ([]Definition, error) {
 		if !a.Grants.Develop() {
 			p.SourceID = ""
 			p.SourcePath = ""
+			p.HistorianTag = ""
 			p.Topic = ""
 			p.WriteTopic = ""
 			p.WriteSourceID = ""

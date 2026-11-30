@@ -25,7 +25,7 @@ REGION_BBOX = [108,25,138,55]
 IDS = ["S2B_51SVD_20250929_0_L2A", "S2B_51TVE_20250929_0_L2A",
        "S2B_51SWD_20250929_0_L2A", "S2B_51TWE_20250929_0_L2A",
        "S2B_51SUD_20250929_0_L2A", "S2B_51TUE_20250929_0_L2A"]
-BBOX = [122.45, 39.42, 123.50, 40.60]
+BBOX = [121.46, 38.78, 121.90, 39.02]
 DALIAN_BBOX = [121.30, 38.85, 123.65, 40.60]
 RADIUS = 6378137
 HALF_WORLD = math.pi * RADIUS
@@ -205,8 +205,6 @@ def main():
     cache.mkdir(parents=True, exist_ok=True)
     prepare_earth(out, cache)
     prepare_region(out, cache)
-    from prepare_water import build as prepare_water
-    prepare_water(out, cache)
     with ThreadPoolExecutor(max_workers=3) as pool:
         vendor = pool.submit(prepare_vendor, out, cache)
         futures = [pool.submit(scene, item_id, cache) for item_id in IDS] if not args.skip_imagery else []
@@ -214,19 +212,18 @@ def main():
         vendor.result()
     if not args.skip_imagery:
         coarse_count = prepare_tiles(out, scenes, DALIAN_BBOX, 5, 10, 'dalian', 16000)
-        # West Dalian scenes are irrelevant to the detailed Zhuanghe footprint.
-        count = prepare_tiles(out, scenes[:4], BBOX, 7, 14, 'zhuanghe', 6500)
+        count = prepare_tiles(out, scenes, BBOX, 7, 14, 'dalian-core', 2500)
         manifest = {
-            "schemaVersion": 1, "center": [122.967,39.681], "bounds": BBOX,
+            "schemaVersion": 1, "center": [121.68,38.90], "bounds": BBOX,
             "minZoom": 7, "maxZoom": 14, "tileCount": count,
             "layers": [
                 {"id":"dalian", "bounds":DALIAN_BBOX, "minZoom":5, "maxZoom":10, "tileCount":coarse_count, "featherMeters":16000},
-                {"id":"zhuanghe", "bounds":BBOX, "minZoom":7, "maxZoom":14, "tileCount":count, "featherMeters":6500},
+                {"id":"dalian-core", "bounds":BBOX, "minZoom":7, "maxZoom":14, "tileCount":count, "featherMeters":2500},
             ],
             "acquired": "2025-09-29", "nativeResolutionMeters": 10,
             "credit": "Contains modified Copernicus Sentinel data (2025). L2A COGs: Element 84 / Earth Search.",
             "license": "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice",
-            "processing": "True-color L2A visual COGs, bilinear reprojection EPSG:3857, WebP XYZ pyramids with feathered alpha; detailed Zhuanghe AOI and coarse Dalian surroundings. AOIs are rectangles, not administrative boundaries. No fabricated detail.",
+            "processing": "True-color L2A visual COGs, bilinear reprojection EPSG:3857, WebP XYZ pyramids with feathered alpha; detailed central Dalian and coarse surroundings.",
             "scenes": [{"id": d["id"], "datetime": d["properties"]["datetime"],
                         "sceneCloudPercent": d["properties"]["eo:cloud_cover"],
                         "url": d["assets"]["visual"]["href"],
@@ -234,7 +231,10 @@ def main():
             "cesium": {"version": "1.127.0", "url": CESIUM_URL, "sha512": CESIUM_INTEGRITY},
         }
         (out / "imagery/manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    for name in ("index.html", "flight.css", "flight.js", "sea.js", "celestial.js", "tour.js", "orbital-scene.js", "moon-lroc-2k.jpg", "satellite-v2.png", "satellite-normal.png", "stations.js", "stations.css", "stations.json", "station-pin.png", "embed.html", "embed.js", "THIRD_PARTY_NOTICES.txt"):
+    for name in ("index.html", "flight.css", "flight.js", "celestial.js", "tour.js", "orbital-scene.js",
+                 "startup-map.webp", "startup-map.json", "dalian-districts.geojson", "moon-lroc-2k.jpg",
+                 "satellite-v2.png", "satellite-normal.png", "stations.js", "stations.css", "stations.json",
+                 "station-pin.png", "embed.html", "embed.js", "THIRD_PARTY_NOTICES.txt"):
         shutil.copy2(Path(__file__).parent / name, out / name)
     print(f"Built: {out}", flush=True)
 

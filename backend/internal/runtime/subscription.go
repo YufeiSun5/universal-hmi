@@ -76,7 +76,7 @@ func (e *Engine) selectedLocked(a authorization.Actor, secured bool, ids []strin
 		} else if !e.freshLocked(p, v, now) {
 			q = "stale"
 		}
-		if q == "good" && p.SourceType == "mqtt" && e.sourceState[p.SourceID] != "connected" {
+		if q == "good" && p.External() && e.sourceState[p.SourceID] != "connected" {
 			q = "offline"
 		}
 		if q == "good" && p.SourceType == "virtual" {

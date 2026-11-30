@@ -10,7 +10,6 @@
   <link rel="stylesheet" href="flight.css">
   <link rel="stylesheet" href="stations.css">
   <script src="vendor/cesium/Cesium.js" defer></script>
-  <script src="sea.js" defer></script>
   <script src="stations.js" defer></script>
   <script src="celestial.js" defer></script>
   <script src="orbital-scene.js" defer></script>
@@ -33,7 +32,7 @@
     <div id="loading" role="status">正在加载站区地图…</div>
     <div id="error" role="alert" hidden></div>
     <script>window.addEventListener("error",function(e){if(e.target&&e.target.tagName==="SCRIPT"){document.getElementById("loading").textContent="地图加载失败，请刷新重试。";}},true);</script>
-    <aside class="source-info"><strong id="source-title">全球自然地理底图</strong><span id="source-detail">NASA Blue Marble · 公共领域</span><span>站址为示意，实时数据待绑定</span></aside>
+    <aside class="source-info"><strong id="source-title">大连市内 · 中山、西岗、沙河口</strong><span id="source-detail">Sentinel-2</span><span>行政区边界 · 阿里云 DataV</span></aside>
     <div id="credits"></div>
   </main>
 </body>

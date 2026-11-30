@@ -8,6 +8,7 @@ import (
 
 	"github.com/YufeiSun5/universal-hmi/backend/internal/authorization"
 	"github.com/YufeiSun5/universal-hmi/backend/internal/externaldata"
+	"github.com/YufeiSun5/universal-hmi/backend/internal/kinghistorian"
 )
 
 // ExternalDataHandler mounts the separate project-level history module.
@@ -57,6 +58,11 @@ func ExternalDataHandler(next http.Handler, s *externaldata.Service, devOrigin s
 		reply(w, v, e)
 	})
 	mux.HandleFunc("GET /api/v1/external/screens/{id}/stations", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") == externaldata.HistorianScreenID {
+			v, err := s.HistorianPoints(r.Context())
+			reply(w, map[string]any{"items": v}, err)
+			return
+		}
 		switch r.URL.Query().Get("scope") {
 		case "water_zones":
 			v, e := s.EnergyZones(r.Context(), r.PathValue("id"))
@@ -90,6 +96,15 @@ func ExternalDataHandler(next http.Handler, s *externaldata.Service, devOrigin s
 		reply(w, v, e)
 	})
 	mux.HandleFunc("POST /api/v1/external/screens/{id}/query", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") == externaldata.HistorianScreenID {
+			var in kinghistorian.Request
+			if !decode(w, r, &in) {
+				return
+			}
+			v, err := s.QueryHistorian(r.Context(), in)
+			reply(w, v, err)
+			return
+		}
 		var in externaldata.Request
 		if !decode(w, r, &in) {
 			return

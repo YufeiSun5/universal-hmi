@@ -182,6 +182,7 @@ type Service struct {
 	slots             chan struct{}
 	open              openDatabase
 	energyAreas       func() (CockpitAreas, error)
+	historian         *Historian
 }
 
 func Open(repo Repository, dir string) (*Service, error) {
@@ -234,6 +235,9 @@ func (s *Service) Screens(ctx context.Context) ([]Screen, error) {
 		if mayRead(ctx, v.ID) || managed && a.Active() && a.Grants.Manage() {
 			out = append(out, v)
 		}
+	}
+	if s.historian != nil && (mayRead(ctx, HistorianScreenID) || managed && a.Active() && a.Grants.Manage()) {
+		out = append(out, Screen{ID: HistorianScreenID, Name: "KingHistorian 历史", Kind: "kinghistorian"})
 	}
 	return out, e
 }

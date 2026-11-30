@@ -64,7 +64,7 @@ func (s *Service) UpdateRevision(id, revision string, in CreateInput) (Definitio
 			index = i
 			continue
 		}
-		if row.Station == p.Station && row.Name == p.Name || p.SourceType == "mqtt" && row.SourceType == "mqtt" && row.SourceID == p.SourceID && row.Topic == p.Topic && row.SourcePath == p.SourcePath {
+		if row.Station == p.Station && row.Name == p.Name || p.sameSource(row) {
 			return p, fmt.Errorf("%w: duplicate identity", ErrInvalid)
 		}
 	}
@@ -98,7 +98,7 @@ func (s *Service) CreateIdentity(id string, in CreateInput) (Definition, bool, e
 			}
 			return p, false, fmt.Errorf("%w: import identity content conflict", ErrInvalid)
 		}
-		if row.Station == p.Station && row.Name == p.Name || p.SourceType == "mqtt" && row.SourceType == "mqtt" && row.SourceID == p.SourceID && row.Topic == p.Topic && row.SourcePath == p.SourcePath {
+		if row.Station == p.Station && row.Name == p.Name || p.sameSource(row) {
 			return p, false, fmt.Errorf("%w: duplicate identity", ErrInvalid)
 		}
 	}

@@ -456,7 +456,7 @@ class _WriteInspectorState extends State<WriteInspector> {
           const Divider(),
           const SizedBox(height: 10),
           property('变量 ID', id),
-          if (p['source_type'] == 'mqtt')
+          if (p['source_type'] == 'mqtt' || p['source_type'] == 'opcua')
             property('读取路径', '${p['source_id']} / ${p['source_path']}'),
           if (p['source_type'] == 'virtual')
             property('公式', '${p['expression']}'),

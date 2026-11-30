@@ -5,7 +5,7 @@
   const showError = message => { const root=$('error'); root.hidden=false;root.textContent=message; const retry=document.createElement('button');retry.type='button';retry.textContent='重新加载';retry.style.marginLeft='12px';retry.onclick=()=>location.reload();root.append(retry);$('loading').hidden=true; };
   if (!window.Cesium) { showError('地球组件未加载，请检查本地资源包。'); return; }
   const C = Cesium;
-  const defaultMapCameraHeight = 12500;
+  const defaultMapCameraHeight = 42000;
   let mapCameraHeight = defaultMapCameraHeight;
   let mapOnly = true, overview, detailLayer, globeLoading;
   const startWithDemo = new URLSearchParams(location.search).get('demo') === '1';
@@ -156,7 +156,7 @@
     const position = viewer.camera.positionCartographic;
     if (mapOnly) {
       imagery.alpha = 1;
-      writeText('source-title','庄河 · 站区卫星影像');
+      writeText('source-title','大连市内 · 中山、西岗、沙河口');
       writeText('source-detail',`${manifest.acquired} · Sentinel-2 原始 10 m`);
       return;
     }
@@ -188,9 +188,7 @@
     const c = smooth(clamp(progress/0.44,0,1));
     const height = Math.exp(mix(Math.log(24000000), Math.log(mapCameraHeight), t));
     celestial.draw(progress,(height/24000000)**.65);
-    // Positive camera heading turns the map counterclockwise: north ends at left.
-    const turn = t;
-    viewer.camera.setView({destination:C.Cartesian3.fromDegrees(mix(102,manifest.center[0],c),mix(20,manifest.center[1],c),height),orientation:{heading:Math.PI/2*turn,pitch:-Math.PI/2,roll:0}});
+    viewer.camera.setView({destination:C.Cartesian3.fromDegrees(mix(102,manifest.center[0],c),mix(20,manifest.center[1],c),height),orientation:{heading:0,pitch:-Math.PI/2,roll:0}});
     updateReadout(!playing || progress===1);
     if (progress >= .9) revealStations();
     viewer.scene.requestRender();
@@ -241,7 +239,7 @@
       cameraFrom=readCamera();
       const stop=stations?.tourStops[s.index];
       cameraTarget=s.phase==='return'?{lon:102,lat:20,height:24000000,heading:0}:
-        {lon:stop?.longitude??manifest.center[0],lat:stop?.latitude??manifest.center[1],height:mapCameraHeight,heading:Math.PI/2};
+        {lon:stop?.longitude??manifest.center[0],lat:stop?.latitude??manifest.center[1],height:mapCameraHeight,heading:0};
       if(s.phase==='approach'){
         $('app').classList.remove('tour-away');
         $('celestial').style.opacity='1';
@@ -307,14 +305,14 @@
     if(angle<.0008&&zoom<.01&&turn<.01)return 0;
     return Math.min(2,Math.max(.18,zoom*.22+angle*.006+turn*.08));
   }
-  function replay(){if(!ready)return;tour.reset({duration:approachDuration({lon:manifest.center[0],lat:manifest.center[1],height:mapCameraHeight,heading:Math.PI/2})});scheduleTour();}
+  function replay(){if(!ready)return;tour.reset({duration:approachDuration({lon:manifest.center[0],lat:manifest.center[1],height:mapCameraHeight,heading:0})});scheduleTour();}
   function playNearest(){
     loadDetail();
     const a=readCamera(),stops=stations?.tourStops||[];
     let index=0,best=Infinity;
     stops.forEach((stop,i)=>{const distance=Math.hypot(shortestAngle(a.lon,stop.longitude,360)*Math.cos(a.lat*Math.PI/180),a.lat-stop.latitude);if(distance<best){best=distance;index=i;}});
     const target=stops[index];
-    tour.startNear(index,{duration:approachDuration({lon:target?.longitude??manifest.center[0],lat:target?.latitude??manifest.center[1],height:mapCameraHeight,heading:Math.PI/2})});scheduleTour();
+    tour.startNear(index,{duration:approachDuration({lon:target?.longitude??manifest.center[0],lat:target?.latitude??manifest.center[1],height:mapCameraHeight,heading:0})});scheduleTour();
   }
   function tileProvider(layer) {
     const provider=new C.UrlTemplateImageryProvider({
@@ -358,19 +356,16 @@
       viewer.scene.screenSpaceCameraController.maximumZoomDistance=40000000;
       viewer.scene.skyAtmosphere.show=true;
       $('error').hidden=true;
-      window.createZhuangheSea(viewer,{reducedMotion:reduceMotion}).then(effect=>{
-        if(viewer.isDestroyed()){effect.dispose();return;}
-        sea=effect;sea.update();viewer.scene.requestRender();
-      }).catch(()=>{});
     })();
     try{await globeLoading;}finally{globeLoading=null;}
   }
   try {
     const response = await fetch('imagery/manifest.json');
-    if (!response.ok) throw new Error('缺少庄河影像清单');
+    if (!response.ok) throw new Error('缺少大连影像清单');
     manifest = await response.json();
-    detailConfig=manifest.layers.find(l=>l.id==='zhuanghe');
+    detailConfig=manifest.layers.find(l=>l.id==='dalian-core');
     surroundingsConfig=manifest.layers.find(l=>l.id==='dalian');
+    if (!detailConfig || !surroundingsConfig) throw new Error('大连影像清单缺少所需图层');
     viewer = new C.Viewer('globe', {
       baseLayer:false, baseLayerPicker:false, geocoder:false, homeButton:false,
       sceneModePicker:false, navigationHelpButton:false, animation:false, timeline:false,
@@ -421,6 +416,34 @@
     });
     overview = viewer.imageryLayers.addImageryProvider(previewProvider);
     imagery = overview;
+    const districtResponse = await fetch('dalian-districts.geojson');
+    if (!districtResponse.ok) throw new Error('缺少市内三区边界');
+    const districts = await districtResponse.json();
+    const outlines = await C.GeoJsonDataSource.load(districts, {
+      stroke:C.Color.fromCssColorString('#88dcff'),strokeWidth:2,
+      fill:C.Color.fromCssColorString('#38a5e6').withAlpha(.11),clampToGround:true,
+    });
+    viewer.dataSources.add(outlines);
+    for (const district of districts.features) {
+      const {name, label} = district.properties;
+      for (const polygon of district.geometry.coordinates) {
+        for (const ring of polygon) {
+          viewer.entities.add({
+            polyline:{positions:C.Cartesian3.fromDegreesArray(ring.flat()),
+              material:C.Color.fromCssColorString('#94e3ff').withAlpha(.85),
+              width:1.5,clampToGround:true,
+              distanceDisplayCondition:new C.DistanceDisplayCondition(0,140000)},
+          });
+        }
+      }
+      viewer.entities.add({
+        position:C.Cartesian3.fromDegrees(...label),
+        label:{text:name,font:'600 16px sans-serif',fillColor:C.Color.WHITE,
+          outlineColor:C.Color.fromCssColorString('#112d42'),outlineWidth:4,
+          style:C.LabelStyle.FILL_AND_OUTLINE,
+          distanceDisplayCondition:new C.DistanceDisplayCondition(0,140000)},
+      });
+    }
     // Defer full-resolution tiles until deliberate interaction or a tour.
     $('globe').addEventListener('pointerdown',loadDetail,{once:true});
     $('globe').addEventListener('wheel',loadDetail,{once:true,passive:true});

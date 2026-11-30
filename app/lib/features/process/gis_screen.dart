@@ -720,9 +720,11 @@ class _GisScreenState extends State<GisScreen> {
       text: existing?['name'] as String? ?? '',
     );
     final lon = TextEditingController(
-      text: '${existing?['longitude'] ?? 122.967}',
+      text: '${existing?['longitude'] ?? 121.68}',
     );
-    final lat = TextEditingController(text: '${existing?['latitude'] ?? 39.7}');
+    final lat = TextEditingController(
+      text: '${existing?['latitude'] ?? 38.90}',
+    );
     final form = GlobalKey<FormState>();
     var formVersion = 0;
     bool transferring = false;

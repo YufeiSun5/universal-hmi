@@ -155,6 +155,7 @@ Future<Object?> pointEditor(
   PlatformApi api,
   List<Json> points, {
   Json? existing,
+  Json? defaultSource,
   String? station,
   bool allowDiscovery = false,
 }) async {
@@ -167,6 +168,7 @@ Future<Object?> pointEditor(
     'unit',
     'source_id',
     'source_path',
+    'historian_tag_id',
     'topic',
     'write_topic',
     'write_source_id',
@@ -180,6 +182,7 @@ Future<Object?> pointEditor(
   ]) {
     final defaultValue = switch (key) {
       'station' => station ?? 'IO-01',
+      'source_id' => (defaultSource?['id'] ?? '').toString(),
       'scale_factor' => '1',
       'offset' => '0',
       'stale_ms' => '5000',
@@ -189,7 +192,9 @@ Future<Object?> pointEditor(
       text: (p[key] ?? defaultValue).toString(),
     );
   }
-  var source = (p['source_type'] ?? 'manual').toString(),
+  var source =
+          (p['source_type'] ?? (defaultSource == null ? 'manual' : 'opcua'))
+              .toString(),
       type = (p['data_type'] ?? 'FLOAT').toString(),
       writable = p['writable'] == true,
       rwMode = (p['rw_mode'] ?? (p['writable'] == true ? 'RW' : 'R'))
@@ -257,6 +262,7 @@ Future<Object?> pointEditor(
                       [
                         'manual',
                         'virtual',
+                        'opcua',
                         'mqtt',
                         if (existing?['source_type'] == 'simulator')
                           'simulator',
@@ -265,6 +271,7 @@ Future<Object?> pointEditor(
                       labels: {
                         'manual': '手工输入',
                         'virtual': '计算点',
+                        'opcua': 'OPC UA',
                         'mqtt': 'MQTT',
                         'simulator': '模拟点',
                       },
@@ -273,15 +280,18 @@ Future<Object?> pointEditor(
                 ],
               ),
               field(fields['unit']!, '单位'),
-              if (source == 'mqtt') ...[
+              if (source == 'mqtt' || source == 'opcua') ...[
                 section('采集映射'),
                 field(fields['source_id']!, '来源 ID', validate: requiredText),
-                field(fields['topic']!, '消息主题（空白匹配来源全部主题）'),
+                if (source == 'mqtt')
+                  field(fields['topic']!, '消息主题（空白匹配来源全部主题）'),
                 field(
                   fields['source_path']!,
-                  '源点位路径／ID',
+                  source == 'opcua' ? 'OPC UA NodeId' : '源点位路径／ID',
                   validate: requiredText,
                 ),
+                if (source == 'opcua')
+                  field(fields['historian_tag_id']!, 'KingHistorian 测点 ID（可选）'),
               ],
               if (source == 'virtual') ...[
                 section('计算公式'),
@@ -343,14 +353,14 @@ Future<Object?> pointEditor(
                 '陈旧阈值（毫秒）',
                 validate: (v) => int.tryParse(v ?? '') == null ? '请输入整数' : null,
               ),
-              if (source != 'virtual')
+              if (source != 'virtual' && source != 'opcua')
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('允许受控下设'),
                   value: writable,
                   onChanged: (v) => update(() => writable = v),
                 ),
-              if (source != 'virtual')
+              if (source != 'virtual' && source != 'opcua')
                 select(
                   '读写模式',
                   rwMode,
@@ -358,7 +368,7 @@ Future<Object?> pointEditor(
                   (v) => update(() => rwMode = v),
                   labels: {'R': 'R · 只读', 'W': 'W · 只写', 'RW': 'RW · 读写'},
                 ),
-              if (writable && source != 'virtual') ...[
+              if (writable && source != 'virtual' && source != 'opcua') ...[
                 Row(
                   children: [
                     Expanded(child: field(fields['min']!, '工程值下限（可选）')),
@@ -385,10 +395,13 @@ Future<Object?> pointEditor(
               'unit',
               'source_id',
               'source_path',
-              'topic',
-              'write_topic',
-              'write_source_id',
-              'write_path',
+              if (source == 'opcua') 'historian_tag_id',
+              if (source != 'opcua') ...[
+                'topic',
+                'write_topic',
+                'write_source_id',
+                'write_path',
+              ],
               'expression',
             ])
               k: fields[k]!.text.trim(),
@@ -397,8 +410,8 @@ Future<Object?> pointEditor(
             'scale_factor': double.parse(fields['scale_factor']!.text),
             'offset': double.parse(fields['offset']!.text),
             'stale_ms': int.parse(fields['stale_ms']!.text),
-            'writable': source != 'virtual' && writable,
-            'rw_mode': source == 'virtual' ? 'R' : rwMode,
+            'writable': source != 'virtual' && source != 'opcua' && writable,
+            'rw_mode': source == 'virtual' || source == 'opcua' ? 'R' : rwMode,
             'inputs': inputs,
             'min': fields['min']!.text.isEmpty
                 ? null
@@ -434,6 +447,7 @@ Future<Object?> sourceEditor(
         .toString(),
   );
   final name = TextEditingController(text: (p['name'] ?? '采集服务').toString()),
+      endpoint = TextEditingController(text: (p['endpoint'] ?? '').toString()),
       broker = TextEditingController(
         text: (p['broker'] ?? 'tcp://127.0.0.1:1883').toString(),
       ),
@@ -447,8 +461,8 @@ Future<Object?> sourceEditor(
       ackTimeout = TextEditingController(
         text: (p['ack_timeout_ms'] ?? 3000).toString(),
       );
-  var protocol = (p['protocol'] ?? 'generic').toString();
-  var autoStart = p['manual_start'] != true;
+  var protocol = (p['protocol'] ?? 'opcua').toString();
+  var autoStart = existing != null && p['manual_start'] != true;
   final standby = p['standby'] as Map? ?? {};
   var redundant = standby.isNotEmpty;
   final backupBroker = TextEditingController(text: standby['broker'] ?? '');
@@ -459,10 +473,11 @@ Future<Object?> sourceEditor(
     barrierDismissible: false,
     builder: (context) => StatefulBuilder(
       builder: (context, update) => EditorFrame(
-        title: 'MQTT 来源',
+        title: '采集来源',
         controllers: [
           id,
           name,
+          endpoint,
           broker,
           topic,
           clientID,
@@ -478,19 +493,28 @@ Future<Object?> sourceEditor(
             children: [
               field(id, '稳定来源 ID', validate: requiredText),
               field(name, '显示名称', validate: requiredText),
-              field(broker, 'Broker 地址', validate: requiredText),
-              field(topic, '订阅主题', validate: requiredText),
               select(
-                '消息格式',
+                '采集协议',
                 protocol,
-                ['generic', 'kep', 'kingio'],
+                ['opcua', 'generic', 'kep', 'kingio'],
                 (v) => update(() => protocol = v),
                 labels: {
+                  'opcua': 'OPC UA · 匿名只读',
                   'generic': '通用 points 格式',
                   'kep': 'Kepware values 格式',
                   'kingio': 'KingIO Objs 格式',
                 },
               ),
+              if (protocol == 'opcua')
+                field(
+                  endpoint,
+                  'OPC UA 地址（opc.tcp://主机:端口）',
+                  validate: requiredText,
+                )
+              else ...[
+                field(broker, 'Broker 地址', validate: requiredText),
+                field(topic, '订阅主题', validate: requiredText),
+              ],
               if (protocol == 'kingio') ...[
                 field(clientID, 'KingIO 客户端 ID'),
                 field(writer, 'KingIO 写入者 Writer'),
@@ -507,13 +531,14 @@ Future<Object?> sourceEditor(
                 value: autoStart,
                 onChanged: (v) => update(() => autoStart = v),
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('配置冗余从站'),
-                value: redundant,
-                onChanged: (v) => update(() => redundant = v),
-              ),
-              if (redundant) ...[
+              if (protocol != 'opcua')
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('配置冗余从站'),
+                  value: redundant,
+                  onChanged: (v) => update(() => redundant = v),
+                ),
+              if (redundant && protocol != 'opcua') ...[
                 field(backupBroker, '备用 Broker 地址', validate: requiredText),
                 field(backupTopic, '备用订阅主题（可选）'),
                 if (protocol == 'kingio')
@@ -531,7 +556,7 @@ Future<Object?> sourceEditor(
           final row = <String, dynamic>{
             ...p,
             'manual_start': !autoStart,
-            'standby': redundant
+            'standby': redundant && protocol != 'opcua'
                 ? {
                     'broker': backupBroker.text.trim(),
                     'topic': backupTopic.text.trim(),
@@ -542,12 +567,16 @@ Future<Object?> sourceEditor(
                 : null,
             'id': id.text.trim(),
             'name': name.text.trim(),
-            'broker': broker.text.trim(),
-            'topic': topic.text.trim(),
+            'endpoint': protocol == 'opcua' ? endpoint.text.trim() : '',
+            'broker': protocol == 'opcua' ? '' : broker.text.trim(),
+            'topic': protocol == 'opcua' ? '' : topic.text.trim(),
             'protocol': protocol,
-            'client_id': clientID.text.trim(),
-            'writer': writer.text.trim(),
-            'ack_timeout_ms': int.tryParse(ackTimeout.text) ?? 3000,
+            'client_id': protocol == 'kingio' ? clientID.text.trim() : '',
+            'writer': protocol == 'kingio' ? writer.text.trim() : '',
+            'ack_timeout_ms': protocol == 'kingio'
+                ? int.tryParse(ackTimeout.text) ?? 3000
+                : 0,
+            if (protocol == 'opcua') 'refresh_ms': 0,
           };
           final next = [
             ...sources.where((s) => s['id'] != existing?['id']),

@@ -24,7 +24,7 @@ const energyIntensityNames = {
 
 IconData externalIcon(String? kind, {Object? metric}) => switch (kind) {
   'hourly' => Icons.calendar_view_day_outlined,
-  'trend' || 'key_trends' => Icons.show_chart,
+  'trend' || 'key_trends' || 'kinghistorian' => Icons.show_chart,
   'comparison' => Icons.compare_arrows,
   'settlement' => Icons.calculate_outlined,
   'intensity' => switch (metric) {
@@ -171,7 +171,12 @@ class _ExternalDataPanelState extends State<ExternalDataPanel> {
           (widget.kinds?.contains('energy') == true
                   ? c.energyScreens
                   : widget.development
-                  ? c.screens.where((s) => s['kind'] != 'intensity')
+                  ? c.screens.where(
+                      (s) => !const {
+                        'intensity',
+                        'kinghistorian',
+                      }.contains(s['kind']),
+                    )
                   : c.historyScreens)
               .where(
                 (s) => widget.kinds != null

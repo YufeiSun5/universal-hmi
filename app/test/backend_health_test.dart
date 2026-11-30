@@ -21,9 +21,9 @@ void main() {
       'macos': {'HOME': '/Users/test'},
     };
     final expected = {
-      'linux': '/data/universal-hmi',
-      'windows': 'C:/Users/Test/AppData/Local/universal-hmi',
-      'macos': '/Users/test/Library/Application Support/universal-hmi',
+      'linux': '/data/universal-hmi-dalian',
+      'windows': 'C:/Users/Test/AppData/Local/universal-hmi-dalian',
+      'macos': '/Users/test/Library/Application Support/universal-hmi-dalian',
     };
     for (final entry in environments.entries) {
       final paths = backendDataPaths(
