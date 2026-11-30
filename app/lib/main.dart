@@ -1394,20 +1394,50 @@ class _WorkspaceState extends State<Workspace> {
   }
 
   Future<void> scanVariables({String? sourceId}) async {
-    if (busy || !online) return;
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (busy) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('工作台正在处理另一项操作，请稍后再扫描。')),
+      );
+      return;
+    }
+    if (sources.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('正在读取采集来源…')));
+      await _load();
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      if (sources.isEmpty && !online) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('无法读取采集来源：${error ?? '平台连接中断'}')),
+        );
+        return;
+      }
+    }
     if (sources.isEmpty) {
       final created = await sourceEditor(context, widget.api, sources);
       if (created == null || !mounted) return;
       await _load();
     }
-    if (!mounted || sources.isEmpty) return;
+    if (!mounted) return;
+    if (sources.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('还没有可用的采集来源，请先在「采集来源」保存来源。')),
+      );
+      return;
+    }
+    final opcSources = sources.where((s) => s['protocol'] == 'opcua');
+    final selectedSource =
+        sourceId ??
+        (opcSources.length == 1 ? opcSources.single['id'] as String : null);
     final count = await discoverPoints(
       context,
       widget.api,
       sources: sources,
       stations: stationNames.toList(),
       station: station,
-      sourceId: sourceId,
+      sourceId: selectedSource,
+      autoScan: opcSources.any((s) => s['id'] == selectedSource),
     );
     if (!mounted) return;
     if (count != null && count > 0) {
@@ -5577,7 +5607,7 @@ class _WorkspaceState extends State<Workspace> {
           ),
         OutlinedButton.icon(
           key: const Key('scan-variables'),
-          onPressed: online && !busy ? scanVariables : null,
+          onPressed: scanVariables,
           icon: const Icon(Icons.radar, size: 15),
           label: const Text('扫描添加'),
         ),

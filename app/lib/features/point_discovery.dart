@@ -12,6 +12,7 @@ Future<int?> discoverPoints(
   required List<String> stations,
   String station = '',
   String? sourceId,
+  bool autoScan = false,
 }) => showDialog<int>(
   context: context,
   barrierDismissible: false,
@@ -21,6 +22,7 @@ Future<int?> discoverPoints(
     stations: stations,
     station: station,
     sourceId: sourceId,
+    autoScan: autoScan,
   ),
 );
 
@@ -32,12 +34,14 @@ class PointDiscoveryDialog extends StatefulWidget {
     required this.stations,
     this.station = '',
     this.sourceId,
+    this.autoScan = false,
   });
   final PlatformApi api;
   final List<Json> sources;
   final List<String> stations;
   final String station;
   final String? sourceId;
+  final bool autoScan;
 
   @override
   State<PointDiscoveryDialog> createState() => _PointDiscoveryDialogState();
@@ -86,11 +90,22 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
   @override
   void initState() {
     super.initState();
-    station = TextEditingController(text: widget.station);
+    station = TextEditingController(
+      text: widget.station.isEmpty && widget.stations.length == 1
+          ? widget.stations.single
+          : widget.station,
+    );
     sourceId =
         widget.sourceId ??
         (widget.sources.isEmpty ? '' : '${widget.sources.first['id']}');
-    if (sourceId.isNotEmpty) unawaited(load(reset: true));
+    if (widget.autoScan && isOPCUA) {
+      connecting = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(scanOPCUA());
+      });
+    } else if (sourceId.isNotEmpty) {
+      unawaited(load(reset: true));
+    }
   }
 
   @override
@@ -765,17 +780,21 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
                           if ((page['metrics'] as Map?)?['decode_errors']
                               case final num errors when errors > 0)
                             Text('本次连接有 $errors 条消息无法解析，请核对来源协议与时间字段。'),
-                          if (loading || selecting)
+                          if (connecting || loading || selecting)
                             const LinearProgressIndicator(minHeight: 2),
                           SizedBox(
                             height: math.max(160, bounds.maxHeight - 255),
                             child: choices.isEmpty
                                 ? Center(
                                     child: Text(
-                                      loading
+                                      connecting && isOPCUA
+                                          ? '正在浏览 OPC UA 变量…'
+                                          : loading
                                           ? '正在读取…'
                                           : total == 0 && search.text.isNotEmpty
                                           ? '没有匹配的变量，请更换关键字。'
+                                          : isOPCUA
+                                          ? '请点击「扫描 OPC UA 变量」读取此端点的变量。'
                                           : connected
                                           ? '尚未收到变量。请确认订阅主题，并等待上游发布数据后重新扫描。'
                                           : '选择数据源，点击“连接并扫描”。',
@@ -801,21 +820,21 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
                               unawaited(load(reset: true));
                             },
                           ),
-                          if (error != null)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: SelectableText(
-                                error!,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
-                              ),
-                            ),
                         ],
                       ),
                     ),
                   ),
                 ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: SelectableText(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
                 const Divider(),
                 Wrap(
                   alignment: WrapAlignment.end,

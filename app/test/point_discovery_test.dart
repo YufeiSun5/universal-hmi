@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_hmi/features/point_discovery.dart';
 import 'package:universal_hmi/shared/api.dart';
 import 'package:universal_hmi/shared/theme.dart';
-import 'workspace_test.dart' show FakeApi;
+import 'workspace_test.dart' show FakeApi, launch, openSettings;
 
 class DiscoveryApi extends FakeApi {
   final catalogue = <String, List<Json>>{};
@@ -12,6 +12,8 @@ class DiscoveryApi extends FakeApi {
   final batches = <List<Json>>[];
   final connections = <String>[];
   final scans = <String>[];
+  List<Json> configuredSources = [];
+  bool runtimeUnavailable = false;
   Completer<Json>? delayedA;
   Completer<Json>? delayedSelection;
   bool changeRevision = false;
@@ -39,6 +41,20 @@ class DiscoveryApi extends FakeApi {
     Object? body,
     Json? query,
   }) async {
+    if (path == '/api/v1/runtime') {
+      if (runtimeUnavailable) throw StateError('runtime unavailable');
+      return {
+        ...await super.request(method, path, body: body, query: query),
+        'sources': configuredSources,
+      };
+    }
+    if (path == '/api/v1/stations' && configuredSources.isNotEmpty) {
+      return {
+        'items': [
+          {'name': '老虎滩泵站'},
+        ],
+      };
+    }
     if (path.endsWith('/scan')) {
       final id = path.split('/')[4];
       scans.add(id);
@@ -139,6 +155,32 @@ Future<void> openDiscovery(
 }
 
 void main() {
+  testWidgets(
+    'workbench scan uses the saved OPC UA source after runtime goes offline',
+    (tester) async {
+      final api = DiscoveryApi()
+        ..configuredSources = [
+          {'id': 'a', 'name': 'KingIOServer', 'protocol': 'opcua'},
+        ];
+      api.catalogue['a'] = [
+        {...api.item('ns=2;s=文林街_液位', 'FLOAT'), 'topic': ''},
+      ];
+      await launch(tester, api);
+      await openSettings(tester);
+      api.runtimeUnavailable = true;
+      await tester.pump(const Duration(milliseconds: 701));
+      await tester.tap(find.byKey(const Key('scan-variables')));
+      await tester.pumpAndSettle();
+      expect(api.scans, ['a']);
+      expect(find.text('已发现 1 个变量。'), findsOneWidget);
+      api.runtimeUnavailable = false;
+      await tester.tap(find.byKey(const Key('discovery-add')));
+      await tester.pumpAndSettle();
+      expect(api.batches.single.single['station'], '老虎滩泵站');
+      expect(api.batches.single.single['source_type'], 'opcua');
+    },
+  );
+
   testWidgets(
     'OPC UA scan adds the browsed NodeId without starting the source',
     (tester) async {
