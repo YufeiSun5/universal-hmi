@@ -95,6 +95,7 @@ type Engine struct {
 	inputIndex           map[inputKey][]points.Definition
 	discovered           map[inputKey]DiscoveredPoint
 	discoveryOmitted     map[string]uint64
+	opcuaScanning        bool
 	stationPolicies      map[string]Policy
 	stationSaves         map[string]time.Time
 	stationValues        map[string]map[string]string

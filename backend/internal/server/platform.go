@@ -250,6 +250,10 @@ func PlatformHandler(ps *points.Service, e *rt.Engine, files *analysis.Service, 
 		err := e.Connect(r.PathValue("id"))
 		outcome(w, map[string]any{"connected": err == nil}, err)
 	})
+	mux.HandleFunc("POST /api/v1/sources/{id}/scan", func(w http.ResponseWriter, r *http.Request) {
+		result, err := e.ScanOPCUA(r.Context(), r.PathValue("id"))
+		outcome(w, result, err)
+	})
 	mux.HandleFunc("GET /api/v1/sources/{id}/discovery", func(w http.ResponseWriter, r *http.Request) {
 		offset, limit := 0, 200
 		for key, dest := range map[string]*int{"offset": &offset, "limit": &limit} {

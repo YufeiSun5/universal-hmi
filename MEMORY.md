@@ -1,5 +1,7 @@
 # 当前上下文
 
+2026-11-30 大连现场更新补 OPC UA 扫描与 GIS 离线二维降级。提供 Linux 平台更新脚本与独立包，现场现有工程继续使用 data-pg。[更新说明](.ai/docs/dalian-opcua-gis-update.md)。
+
 2026-11-30 用户确认大连 Linux 版自带业务库使用 PostgreSQL。配套 PostgreSQL 16.16、平台包、独立解压器与 Linux/Windows Chrome 分别交付。启动脚本使用独立 data-pg 和回环端口 15432。[启动与对接](.ai/docs/dalian-linux-deployment.md)。
 
 2026-11-30 大连市内工程分支。目标为麒麟 V10 Linux x86_64，GIS 覆盖中山、西岗、沙河口，新工程从空工艺目录开始。数据总览与外部数据沿用现有入口。实时使用 KingIOServer OPC UA，KingHistorian 走独立网关查询。[部署说明](.ai/docs/dalian-linux-deployment.md)。

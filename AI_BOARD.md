@@ -1,5 +1,7 @@
 # 唯一活跃工作看板
 
+2026-11-30 大连现场反馈 OPC UA 扫描和 GIS WebGL 启动。已补只读浏览、批量添加及无 WebGL 的离线二维地图。浏览器验证站标实时浮窗和工艺跳转，原三维入口也通过回归。[现场更新](.ai/docs/dalian-opcua-gis-update.md)。
+
 2026-11-30 大连麒麟离线依赖按文件交付。业务库改用随包 PostgreSQL 16.16，已在 glibc 2.28 的隔离 Linux 验证解压、初始化、正常登录、业务表创建以及项目进程停止重启后的站点数据保留。两个 Chrome 安装包通过签名校验。现场麒麟实机联调仍待进行。[离线部署](.ai/docs/dalian-linux-deployment.md)。
 
 2026-11-30 大连市内工程。已完成三区离线 GIS、独立工程数据路径、OPC UA 只读采集和 KingHistorian 历史查询。面向麒麟 V10 x86_64 交付 Linux 后端和离线 Web。现场正式账号、测点清单与麒麟实机联调待接入。[部署与本地验证边界](.ai/docs/dalian-linux-deployment.md)。

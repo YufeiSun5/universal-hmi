@@ -1,6 +1,9 @@
 :root{color-scheme:dark;font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:#e5eef9;background:#030a16;font-synthesis:none}
 #celestial{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #celestial{transition:opacity .4s ease}
+.flat-map-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.flat-map-canvas:active{cursor:grabbing}
+.flat-map-canvas:focus-visible{outline:2px solid #91e5ff;outline-offset:-2px}
 #tour-controls{position:absolute;right:20px;bottom:18px;z-index:7;display:flex;align-items:center;gap:5px}
 #tour-controls[hidden],#tour-controls button[hidden]{display:none}
 @media(max-width:650px){#tour-controls{right:12px;bottom:14px}}

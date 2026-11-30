@@ -11,6 +11,7 @@ class DiscoveryApi extends FakeApi {
   final connected = <String>{};
   final batches = <List<Json>>[];
   final connections = <String>[];
+  final scans = <String>[];
   Completer<Json>? delayedA;
   Completer<Json>? delayedSelection;
   bool changeRevision = false;
@@ -38,6 +39,11 @@ class DiscoveryApi extends FakeApi {
     Object? body,
     Json? query,
   }) async {
+    if (path.endsWith('/scan')) {
+      final id = path.split('/')[4];
+      scans.add(id);
+      return {'count': catalogue[id]?.length ?? 0, 'truncated': false};
+    }
     if (path.endsWith('/discovery')) {
       discoveryReads++;
       final id = path.split('/')[4];
@@ -100,6 +106,7 @@ Future<void> openDiscovery(
   DiscoveryApi api, {
   Size size = const Size(1100, 850),
   String station = 'A',
+  String protocol = 'generic',
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -115,7 +122,7 @@ Future<void> openDiscovery(
               context,
               api,
               sources: [
-                {'id': 'a', 'name': '来源 A', 'protocol': 'generic'},
+                {'id': 'a', 'name': '来源 A', 'protocol': protocol},
                 {'id': 'b', 'name': '来源 B', 'protocol': 'kingio'},
               ],
               stations: ['A', 'B'],
@@ -132,6 +139,27 @@ Future<void> openDiscovery(
 }
 
 void main() {
+  testWidgets(
+    'OPC UA scan adds the browsed NodeId without starting the source',
+    (tester) async {
+      final api = DiscoveryApi();
+      await openDiscovery(tester, api, protocol: 'opcua');
+      api.catalogue['a'] = [
+        {...api.item('ns=2;s=文林街_液位', 'FLOAT'), 'name': '文林街液位', 'topic': ''},
+      ];
+      await tester.tap(find.byKey(const Key('discovery-scan')));
+      await tester.pumpAndSettle();
+      expect(api.scans, ['a']);
+      expect(api.connections, isEmpty);
+      expect(find.text('文林街液位'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('discovery-add')));
+      await tester.pumpAndSettle();
+      expect(api.batches.single.single['source_type'], 'opcua');
+      expect(api.batches.single.single['source_path'], 'ns=2;s=文林街_液位');
+      expect(api.batches.single.single['writable'], isFalse);
+    },
+  );
+
   testWidgets(
     'question and comma alternatives select matches, changing source resets old choices',
     (tester) async {

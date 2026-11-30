@@ -3,7 +3,23 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const showError = message => { const root=$('error'); root.hidden=false;root.textContent=message; const retry=document.createElement('button');retry.type='button';retry.textContent='重新加载';retry.style.marginLeft='12px';retry.onclick=()=>location.reload();root.append(retry);$('loading').hidden=true; };
-  if (!window.Cesium) { showError('地球组件未加载，请检查本地资源包。'); return; }
+  const params = new URLSearchParams(location.search);
+  function supportsGlobe() {
+    if (!window.Cesium || params.get('map') === '2d') return false;
+    try {
+      const probe = document.createElement('canvas').getContext('webgl2', {alpha:true});
+      if (!probe) return false;
+      probe.getExtension('WEBGL_lose_context')?.loseContext();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (!supportsGlobe()) {
+    try { await window.startDalianFlatMap(); }
+    catch (error) { showError(`地图加载失败：${error.message}`); }
+    return;
+  }
   const C = Cesium;
   const defaultMapCameraHeight = 42000;
   let mapCameraHeight = defaultMapCameraHeight;
@@ -18,6 +34,7 @@
   let stations;
   let stationReadings = {};
   let stationGeneration = 0;
+  let flatMode = false;
   let tour, tourEditable=false, tourConfigured=false, idleTimer=0, lastTick=0, lastPhase='idle';
   let cameraFrom, cameraTarget;
   async function loadStations(config, editable) {
@@ -47,7 +64,7 @@
     } catch (error) { showError(`站区配置加载失败：${error.message}`); }
   }
   window.addEventListener('message', event => {
-    if (event.origin !== location.origin || event.source !== parent || !viewer || viewer.isDestroyed()) return;
+    if (flatMode || event.origin !== location.origin || event.source !== parent || !viewer || viewer.isDestroyed()) return;
     try {
       const data = JSON.parse(event.data);
       if (data.type === 'gis-config') loadStations(data.config, data.editable === true);
@@ -59,7 +76,6 @@
   });
   const introSeconds = 6;
   let introComplete = false, introStartedAt = 0, introElapsedMs = 0, returning = false;
-  const params = new URLSearchParams(location.search);
   const embedded = params.get('embed') === '1';
   if (embedded) $('embed-link').hidden = true;
   if (params.get('shell') === '1') $('app').classList.add('in-shell');
@@ -119,6 +135,16 @@
     cancelAnimationFrame(timer);
     timer = 0;
     clearTimeout(idleTimer);idleTimer=0;lastTick=0;
+  }
+  async function startFlat(error) {
+    if (flatMode) return;
+    flatMode=true;ready=false;returning=false;
+    pause();skyResize.disconnect();celestial.dispose();orbital?.dispose();
+    stations?.dispose();stations=null;sea?.dispose();
+    if (viewer && !viewer.isDestroyed()) viewer.destroy();
+    console.warn('三维地图已切换到二维地图',error);
+    try { await window.startDalianFlatMap({readings:stationReadings}); }
+    catch (failure) { showError(`地图加载失败：${failure.message}`); }
   }
   function revealStations() {
     if ($('app').classList.contains('stations-ready')) return;
@@ -372,6 +398,7 @@
       fullscreenButton:false, infoBox:false, selectionIndicator:false,
       terrainProvider:new C.EllipsoidTerrainProvider(), requestRenderMode:true,
       maximumRenderTimeChange:Infinity, creditContainer:$('credits'),
+      showRenderLoopErrors:false,
       // Weighted OIT drops the lunar sphere on Edge/ANGLE D3D11 (RTX 4060).
       // Sorted alpha blending keeps its fade and ordinary Earth depth occlusion.
       orderIndependentTranslucency:false,
@@ -382,6 +409,7 @@
     });
     const touchDisplay=window.matchMedia('(pointer: coarse)').matches;
     const updateResolution=()=>{
+      if (viewer.isDestroyed()) return;
       const dpr=window.devicePixelRatio||1;
       const pixels=Math.max(1,viewer.container.clientWidth*viewer.container.clientHeight);
       const density=Math.min(dpr,touchDisplay?3:1.5,Math.sqrt(4000000/pixels));
@@ -449,7 +477,9 @@
     $('globe').addEventListener('wheel',loadDetail,{once:true,passive:true});
     viewer.camera.changed.addEventListener(() => {if(!playing) updateReadout(true);});
     viewer.scene.preRender.addEventListener(() => {if(returning) updateReadout();});
-    viewer.scene.renderError.addEventListener((scene,error) => {stopTour();showError('三维画面渲染失败，请检查浏览器 WebGL 支持。');console.error(error);});
+    viewer.scene.renderError.addEventListener((scene,error) => {
+      queueMicrotask(()=>void startFlat(error));
+    });
     viewer.screenSpaceEventHandler.removeInputAction(C.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
     $('replay').addEventListener('click',async()=>{
       if(tourEditable){replay();return;}
@@ -468,7 +498,7 @@
       if(document.hidden){cancelAnimationFrame(timer);clearTimeout(idleTimer);timer=0;idleTimer=0;lastTick=0;}
       else if(ready){if(tour.state.phase==='station')stations?.showTour(tour.state.index);scheduleTour();}
     });
-    window.addEventListener('pagehide', () => {pause();skyResize.disconnect();celestial.dispose();orbital?.dispose();if(stations) stations.dispose();if(sea) sea.dispose();if(!viewer.isDestroyed()) viewer.destroy();});
+    window.addEventListener('pagehide', () => {if(flatMode)return;pause();skyResize.disconnect();celestial.dispose();orbital?.dispose();if(stations) stations.dispose();if(sea) sea.dispose();if(!viewer.isDestroyed()) viewer.destroy();});
     tour=window.createGisTour({onPhase:tourPhase,onFrame:tourFrame,reducedMotion:reduceMotion,orbitDuration:orbitMotion.duration});
     seek(mapOnly||reduceMotion?1:0);
     ready = true;
@@ -488,6 +518,6 @@
     if (params.get('shell') === '1') parent.postMessage(JSON.stringify({type:'gis-ready'}),location.origin);
     else loadStations(null, false);
   } catch (error) {
-    pause(); showError(`演示加载失败：${error.message}`); console.error(error);
+    await startFlat(error);
   }
 })();

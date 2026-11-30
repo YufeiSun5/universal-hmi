@@ -15,7 +15,7 @@ import (
 )
 
 // One bounded catalogue for the whole engine, independent of configured points.
-// It contains observations from current MQTT connection generations only.
+// It contains observations and explicit protocol browse results.
 const MaxDiscoveredPoints = 20000
 
 type DiscoveredPoint struct {
@@ -23,6 +23,7 @@ type DiscoveredPoint struct {
 	Topic           string    `json:"topic"`
 	Path            string    `json:"path"`
 	Name            string    `json:"name"`
+	BrowsePath      string    `json:"browse_path,omitempty"`
 	DataType        string    `json:"data_type"`
 	TypeStatus      string    `json:"type_status"`
 	Preview         string    `json:"preview"`
@@ -165,9 +166,13 @@ func (e *Engine) observeDiscoveryLocked(id string, rows []acquisition.Raw) {
 		if seen.IsZero() {
 			seen = time.Now().UTC()
 		}
+		name := previous.Name
+		if name == "" {
+			name = discoveryText(r.Path, 256)
+		}
 		e.discovered[key] = DiscoveredPoint{
 			SourceID: id, Topic: r.Topic, Path: r.Path,
-			Name: discoveryText(r.Path, 256), DataType: kind, TypeStatus: status,
+			Name: name, BrowsePath: previous.BrowsePath, DataType: kind, TypeStatus: status,
 			Preview: discoveryText(string(preview), 256), Quality: r.Quality,
 			SourceTime: r.Time, LastSeen: seen, Retained: r.Retained,
 		}
@@ -186,6 +191,9 @@ func (e *Engine) Discovery(id, query string, offset, limit int) (DiscoveryPage, 
 	for _, source := range e.sources {
 		if source.ID == id {
 			found = true
+			if source.Protocol == "opcua" {
+				result.Connected = e.sourceState[id] == "connected"
+			}
 			break
 		}
 	}
@@ -205,7 +213,7 @@ func (e *Engine) Discovery(id, query string, offset, limit int) (DiscoveryPage, 
 			continue
 		}
 		result.Observed++
-		if matches(row.Path) || matches(row.Topic) {
+		if matches(row.Path) || matches(row.Topic) || matches(row.Name) || matches(row.BrowsePath) {
 			result.Items = append(result.Items, row)
 		}
 	}

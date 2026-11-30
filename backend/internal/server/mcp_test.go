@@ -121,7 +121,7 @@ func TestMCPInventoryCoversEveryBusinessRoute(t *testing.T) {
 	if names["demo_set"] {
 		t.Fatal("simulator exposed through production MCP")
 	}
-	if len(names) != 44 {
+	if len(names) != 45 {
 		t.Fatalf("review inventory size changed: %d", len(names))
 	}
 }
@@ -447,7 +447,7 @@ func ExampleNewMCPHandler() {
 	mux.Handle("/", api)
 	// The caller then wraps mux in the shared Auth.Handler. No listener is opened.
 	fmt.Println(len(MCPToolInventory()))
-	// Output: 44
+	// Output: 45
 }
 
 func TestMCPHTTPSOriginPreservedForMutationAndReadOnlyPreview(t *testing.T) {

@@ -76,6 +76,10 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
   int get selectedCount =>
       selection.values.where((c) => c.selected && !c.existing).length;
   String get sourcePath => '/api/v1/sources/${Uri.encodeComponent(sourceId)}';
+  bool get isOPCUA => widget.sources.any(
+    (source) => source['id'] == sourceId && source['protocol'] == 'opcua',
+  );
+  String get sourceType => isOPCUA ? 'opcua' : 'mqtt';
   String keyOf(Json row) => jsonEncode([row['topic'], row['path']]);
   bool get wildcardSearch => search.text.contains(RegExp(r'[*?]'));
 
@@ -243,6 +247,10 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
     debounce?.cancel();
     stopScan();
     setState(() => error = null);
+    if (isOPCUA) {
+      await scanOPCUA();
+      return;
+    }
     if (!connected) {
       setState(() => connecting = true);
       try {
@@ -267,6 +275,29 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
       if (!loading) unawaited(load());
       if (scanSeconds <= 0) stopScan();
     });
+  }
+
+  Future<void> scanOPCUA() async {
+    setState(() {
+      connecting = true;
+      selectionNote = null;
+    });
+    try {
+      final result = await widget.api.request('POST', '$sourcePath/scan');
+      if (!mounted) return;
+      setState(() {
+        resetSelection();
+        offset = 0;
+        selectionNote = result['truncated'] == true
+            ? '已发现 ${result['count']} 个变量，已达到本次浏览上限。'
+            : '已发现 ${result['count']} 个变量。';
+      });
+      await load(reset: true);
+    } catch (e) {
+      if (mounted) setState(() => error = 'OPC UA 扫描失败：$e。请检查端点及匿名浏览权限。');
+    } finally {
+      if (mounted) setState(() => connecting = false);
+    }
   }
 
   Future<void> rename(_DiscoveryChoice choice) async {
@@ -333,7 +364,7 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
       final inputs = <Json>[];
       final mappings = <String, Json>{
         for (final p in current)
-          if (p['source_type'] == 'mqtt' && p['source_id'] == sourceId)
+          if (p['source_type'] == sourceType && p['source_id'] == sourceId)
             jsonEncode([p['topic'] ?? '', p['source_path']]): p,
       };
       for (final choice in selected) {
@@ -361,7 +392,7 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
           'station': target,
           'name': name,
           'data_type': choice.type,
-          'source_type': 'mqtt',
+          'source_type': sourceType,
           'source_id': sourceId,
           'source_path': row['path'],
           'topic': row['topic'],
@@ -623,7 +654,9 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
                                 icon: const Icon(Icons.radar, size: 17),
                                 label: Text(
                                   connecting
-                                      ? '正在连接…'
+                                      ? (isOPCUA ? '正在扫描…' : '正在连接…')
+                                      : isOPCUA
+                                      ? '扫描 OPC UA 变量'
                                       : scanSeconds > 0
                                       ? '停止刷新（${scanSeconds}s）'
                                       : connected
@@ -634,12 +667,14 @@ class _PointDiscoveryDialogState extends State<PointDiscoveryDialog> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          const Text(
-                            '发现所选来源已发布的变量；未发布的变量暂无法发现。类型按收到的值识别，数值默认浮点，可修改。',
-                            style: TextStyle(fontSize: 12),
+                          Text(
+                            isOPCUA
+                                ? '浏览服务器的变量和 NodeId。类型按读取结果识别，数值默认浮点，可修改。'
+                                : '发现所选来源已发布的变量；未发布的变量暂无法发现。类型按收到的值识别，数值默认浮点，可修改。',
+                            style: const TextStyle(fontSize: 12),
                           ),
                           Text(
-                            '来源连接会保持；扫描不写设备、不自动应用配置。${page['state'] == null || page['state'] == '' ? '' : ' 状态：${page['state']}'}',
+                            '${isOPCUA ? '扫描使用临时只读连接。保存点位后请应用配置并连接采集。' : '来源连接会保持；扫描不写设备、不自动应用配置。'}${page['state'] == null || page['state'] == '' ? '' : ' 状态：${page['state']}'}',
                             style: const TextStyle(fontSize: 11),
                           ),
                           const SizedBox(height: 10),

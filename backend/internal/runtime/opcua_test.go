@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strconv"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/YufeiSun5/universal-hmi/backend/internal/acquisition"
 	"github.com/YufeiSun5/universal-hmi/backend/internal/points"
 	"github.com/YufeiSun5/universal-hmi/backend/internal/storage"
+	"github.com/gopcua/opcua/id"
 	uaserver "github.com/gopcua/opcua/server"
 	"github.com/gopcua/opcua/ua"
 )
@@ -36,6 +38,13 @@ func TestOPCUAReadOnlyAcquisition(t *testing.T) {
 			Value:        ua.MustVariant(value), SourceTimestamp: sourceTime,
 		}
 	})
+	rootNamespace, _ := server.Namespace(0)
+	rootNamespace.Objects().AddRef(namespace.Objects(), id.Organizes, true)
+	namespace.Objects().AddRef(node, id.HasComponent, true)
+	for i := 0; i < 130; i++ {
+		extra := namespace.AddNewVariableStringNode(fmt.Sprintf("状态%03d", i), true)
+		namespace.Objects().AddRef(extra, id.HasComponent, true)
+	}
 	if err := server.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +54,20 @@ func TestOPCUAReadOnlyAcquisition(t *testing.T) {
 	source := acquisition.Source{ID: "ua", Protocol: "opcua", Endpoint: "opc.tcp://127.0.0.1:" + strconv.Itoa(port)}
 	if err := engine.Sources([]acquisition.Source{source}); err != nil {
 		t.Fatal(err)
+	}
+	scan, err := engine.ScanOPCUA(t.Context(), source.ID)
+	if err != nil || scan.Count != 131 || scan.Truncated {
+		t.Fatalf("browse past first page: %+v, %v", scan, err)
+	}
+	result, err := engine.Discovery(source.ID, "液位", 0, 20)
+	if err != nil || result.Connected || result.Total != 1 {
+		t.Fatalf("scan must not start acquisition: %+v, %v", result, err)
+	}
+	if found := result.Items[0]; found.Path != node.ID().String() || found.DataType != "FLOAT" || found.Name != "液位" {
+		t.Fatalf("bad candidate: %+v", found)
+	}
+	if len(catalog.List()) != 0 {
+		t.Fatal("scan changed point definitions")
 	}
 	input := points.CreateInput{Station: "泵站", Name: "液位", SourceType: "opcua", SourceID: source.ID, SourcePath: node.ID().String(), DataType: "FLOAT", StaleMS: 1500}
 	point, err := catalog.Create(input)

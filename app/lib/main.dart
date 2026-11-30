@@ -1381,8 +1381,7 @@ class _WorkspaceState extends State<Workspace> {
           ? sources.where((s) => s['protocol'] == 'opcua').firstOrNull
           : null,
       station: station.isEmpty ? null : station,
-      allowDiscovery:
-          existing == null && sources.any((s) => s['protocol'] != 'opcua'),
+      allowDiscovery: existing == null && sources.isNotEmpty,
     );
     if (result == 'scan-source') {
       await scanVariables();
@@ -1401,12 +1400,11 @@ class _WorkspaceState extends State<Workspace> {
       if (created == null || !mounted) return;
       await _load();
     }
-    final mqttSources = sources.where((s) => s['protocol'] != 'opcua').toList();
-    if (!mounted || mqttSources.isEmpty) return;
+    if (!mounted || sources.isEmpty) return;
     final count = await discoverPoints(
       context,
       widget.api,
-      sources: mqttSources,
+      sources: sources,
       stations: stationNames.toList(),
       station: station,
       sourceId: sourceId,
@@ -6536,14 +6534,13 @@ class _WorkspaceState extends State<Workspace> {
                     ),
                     trailing: Wrap(
                       children: [
-                        if (s['protocol'] != 'opcua')
-                          TextButton.icon(
-                            onPressed: busy || !online
-                                ? null
-                                : () => scanVariables(sourceId: id),
-                            icon: const Icon(Icons.radar, size: 16),
-                            label: const Text('扫描变量'),
-                          ),
+                        TextButton.icon(
+                          onPressed: busy || !online
+                              ? null
+                              : () => scanVariables(sourceId: id),
+                          icon: const Icon(Icons.radar, size: 16),
+                          label: const Text('扫描变量'),
+                        ),
                         IconButton(
                           tooltip: '编辑来源',
                           onPressed: busy

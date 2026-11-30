@@ -48,8 +48,35 @@ window.placeTouchStationCard = function(marker,{width,height,cardWidth,cardHeigh
 };
 
 /* Station presentation adapter: no polling, credentials, or equipment control. */
-window.createStationLayer = async function(viewer, suppliedConfig, editable=false) {
-  const C=Cesium, root=document.getElementById('app');
+function globeStationProjection(viewer) {
+  const C=Cesium;
+  const controller=viewer.scene.screenSpaceCameraController;
+  return {
+    closed:()=>viewer.isDestroyed(),
+    position:(lon,lat)=>C.Cartesian3.fromDegrees(lon,lat,20),
+    screen(world){
+      const alt=viewer.camera.positionCartographic.height;
+      if(C.Cartesian3.distance(viewer.camera.positionWC,world)>=alt*5+50000)return null;
+      return C.SceneTransforms.worldToWindowCoordinates(viewer.scene,world);
+    },
+    coordinates(x,y){
+      const world=viewer.camera.pickEllipsoid(new C.Cartesian2(x,y),viewer.scene.globe.ellipsoid);
+      if(!world)return null;
+      const geo=C.Cartographic.fromCartesian(world);
+      return [C.Math.toDegrees(geo.longitude),C.Math.toDegrees(geo.latitude)];
+    },
+    viewport:()=>viewer.canvas.getBoundingClientRect(),
+    stamp:()=>Array.from(viewer.camera.viewMatrix).map(v=>v.toFixed(5)).join(','),
+    show:()=>viewer.camera.positionCartographic.height<115000,
+    get inputs(){return controller.enableInputs;},
+    set inputs(value){controller.enableInputs=value;},
+    render:()=>viewer.scene.requestRender(),
+    onRender:update=>viewer.scene.postRender.addEventListener(update),
+  };
+}
+
+window.createStationLayer = async function(viewer, suppliedConfig, editable=false, projection=globeStationProjection(viewer)) {
+  const root=document.getElementById('app');
   const runtimeView=new URLSearchParams(location.search).get('shell')==='1';
   root.classList.toggle('gis-editing',editable);
   root.classList.toggle('android-client',new URLSearchParams(location.search).get('client')==='android');
@@ -73,7 +100,7 @@ window.createStationLayer = async function(viewer, suppliedConfig, editable=fals
       for(const z of s.zones){if(typeof z.id!=='string'||!z.id||zones.has(z.id)||typeof z.name!=='string'||!z.name.trim())throw new Error('分区名称或标识无效');zones.add(z.id);}
     }
   }
-  if(viewer.isDestroyed()) throw new Error('地图已关闭');
+  if(projection.closed()) throw new Error('地图已关闭');
   const layer=document.createElement('div');layer.id='station-overlay';layer.setAttribute('aria-label','站区位置');
   layer.dataset.markerStyle=markerStyle;
   layer.style.setProperty('--station-marker-size',`${markerSize}px`);
@@ -96,7 +123,7 @@ window.createStationLayer = async function(viewer, suppliedConfig, editable=fals
     const s={...source,original:[source.longitude,source.latitude]};
     const override=saved[s.id];
     if(config.placement==='illustrative'&&override&&validPosition(override.longitude,override.latitude))Object.assign(s,{longitude:override.longitude,latitude:override.latitude});
-    s.world=C.Cartesian3.fromDegrees(s.longitude,s.latitude,20);
+    s.world=projection.position(s.longitude,s.latitude);
     const button=document.createElement('button');button.className='station-marker';button.type='button';
     button.style.setProperty('--sprout-delay',`${Math.min(index,15)*90}ms`);
     button.dataset.stationId=s.id;button.setAttribute('aria-label',`${s.name}，查看站区概况`);
@@ -279,19 +306,19 @@ window.createStationLayer = async function(viewer, suppliedConfig, editable=fals
     }
   }
   function setPosition(s,lon,lat){
-    s.longitude=lon;s.latitude=lat;s.world=C.Cartesian3.fromDegrees(lon,lat,20);
-    lastKey='';update();viewer.scene.requestRender();
+    s.longitude=lon;s.latitude=lat;s.world=projection.position(lon,lat);
+    lastKey='';update();projection.render();
   }
   function startDrag(event,s){
     if(event.button!==0||!event.isPrimary||drag||!root.classList.contains('map-ready'))return;
     const anchor=positions.get(s.id);if(!anchor)return;
-    const rect=viewer.canvas.getBoundingClientRect();
+    const rect=projection.viewport();
     drag={s,id:event.pointerId,x:event.clientX,y:event.clientY,
       offsetX:anchor.x-(event.clientX-rect.left),offsetY:anchor.y-(event.clientY-rect.top),
       original:[s.longitude,s.latitude],moved:false,valid:true,
-      inputs:viewer.scene.screenSpaceCameraController.enableInputs};
+      inputs:projection.inputs};
     s.suppressClick=false;
-    viewer.scene.screenSpaceCameraController.enableInputs=false;
+    projection.inputs=false;
     clearTimeout(closeTimer);s.button.setPointerCapture(event.pointerId);
     event.stopPropagation();
   }
@@ -300,13 +327,13 @@ window.createStationLayer = async function(viewer, suppliedConfig, editable=fals
     const d=drag;
     if(!d.moved&&Math.hypot(event.clientX-d.x,event.clientY-d.y)<5)return;
     if(!d.moved){d.moved=true;d.s.suppressClick=true;close();d.s.button.classList.add('is-dragging');root.classList.add('station-dragging');}
-    const rect=viewer.canvas.getBoundingClientRect();
+    const rect=projection.viewport();
     const x=event.clientX-rect.left+d.offsetX,y=event.clientY-rect.top+d.offsetY;
     d.valid=x>20&&x<rect.width-20&&y>80&&y<rect.height-42;
-    const world=d.valid&&viewer.camera.pickEllipsoid(new C.Cartesian2(x,y),viewer.scene.globe.ellipsoid);
-    d.valid=!!world;
-    if(world){
-      const geo=C.Cartographic.fromCartesian(world),lon=C.Math.toDegrees(geo.longitude),lat=C.Math.toDegrees(geo.latitude);
+    const geo=d.valid&&projection.coordinates(x,y);
+    d.valid=!!geo;
+    if(geo){
+      const [lon,lat]=geo;
       d.valid=validPosition(lon,lat);if(d.valid)setPosition(d.s,lon,lat);
     }
     hint.textContent=d.valid?'松开更新草稿 · Esc 取消':'此处无法放置 · 松开恢复原位置';
@@ -315,7 +342,7 @@ window.createStationLayer = async function(viewer, suppliedConfig, editable=fals
   function endDrag(event,cancel){
     if(!drag||(event&&event.pointerId!==drag.id))return;
     const d=drag;drag=null;
-    viewer.scene.screenSpaceCameraController.enableInputs=d.inputs;
+    projection.inputs=d.inputs;
     d.s.button.classList.remove('is-dragging');root.classList.remove('station-dragging');
     if(d.s.button.hasPointerCapture(d.id))d.s.button.releasePointerCapture(d.id);
     if(!d.moved)return;
@@ -374,16 +401,16 @@ window.createStationLayer = async function(viewer, suppliedConfig, editable=fals
   }
   function update(){
     if(disposed)return;
-    const w=root.clientWidth,h=root.clientHeight,alt=viewer.camera.positionCartographic.height;
+    const w=root.clientWidth,h=root.clientHeight;
     const ready=root.classList.contains('stations-ready');
-    const key=`${ready}:${w}:${h}:${Array.from(viewer.camera.viewMatrix).map(v=>v.toFixed(5)).join(',')}`;
+    const key=`${ready}:${w}:${h}:${projection.stamp()}`;
     if(lastKey===key)return;lastKey=key;
     if(!ready){entrancePlayed=false;clearTimeout(entranceTimer);layer.classList.remove('station-entering');}
-    const show=ready&&alt<115000;layer.hidden=!show;hint.hidden=!show;
+    const show=ready&&projection.show();layer.hidden=!show;hint.hidden=!show;
     if(!show){close();return;}
     for(const s of stations){
-      const p=C.SceneTransforms.worldToWindowCoordinates(viewer.scene,s.world);
-      const visible=p&&p.x>20&&p.x<w-20&&p.y>80&&p.y<h-42&&C.Cartesian3.distance(viewer.camera.positionWC,s.world)<alt*5+50000;
+      const p=projection.screen(s.world);
+      const visible=p&&p.x>20&&p.x<w-20&&p.y>80&&p.y<h-42;
       s.button.hidden=!visible;
       if(visible){positions.set(s.id,{x:p.x,y:p.y});s.button.style.transform=`translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;}
     }
@@ -397,7 +424,7 @@ window.createStationLayer = async function(viewer, suppliedConfig, editable=fals
   const onReady=()=>{
     lastKey='';update();
   };root.addEventListener('stationsready',onReady);
-  const removeRender=viewer.scene.postRender.addEventListener(update);
+  const removeRender=projection.onRender(update);
   const resize=new ResizeObserver(()=>{lastKey='';update();});resize.observe(root);
   const escape=event=>{if(event.key==='Escape'){if(drag){endDrag(null,true);event.preventDefault();}close();}};root.addEventListener('keydown',escape);
   card.addEventListener('pointerenter',()=>clearTimeout(closeTimer));card.addEventListener('pointerleave',scheduleClose);
@@ -405,7 +432,7 @@ window.createStationLayer = async function(viewer, suppliedConfig, editable=fals
   const cancelDrag=()=>endDrag(null,true);
   const onVisibility=()=>{if(document.hidden){touchInput?.reset();cancelDrag();close();}};
   window.addEventListener('blur',cancelDrag);document.addEventListener('visibilitychange',onVisibility);
-  onReady();viewer.scene.requestRender();
+  onReady();projection.render();
   function exportConfig(){return {stations:stations.map(s=>({id:s.id,name:s.name,longitude:s.longitude,latitude:s.latitude,...(s.target_screen_id?{target_screen_id:s.target_screen_id}:{}),...(s.bindings?{bindings:{...s.bindings}}:{}),...(s.fields!==undefined?{fields:s.fields.map(f=>({...f}))}:{}),...(s.zones?{zones:s.zones.map(z=>({id:z.id,name:z.name,bindings:{...z.bindings},...(z.fields!==undefined?{fields:z.fields.map(f=>({...f}))}:{})}))}:{})}))};}
   if(runtimeView) parent.postMessage(JSON.stringify({type:'gis-stations-loaded',config:exportConfig()}),location.origin);
   return {setReadings(value){readings=value||{};refreshReadings();},

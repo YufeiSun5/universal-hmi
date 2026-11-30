@@ -231,7 +231,7 @@ def main():
             "cesium": {"version": "1.127.0", "url": CESIUM_URL, "sha512": CESIUM_INTEGRITY},
         }
         (out / "imagery/manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    for name in ("index.html", "flight.css", "flight.js", "celestial.js", "tour.js", "orbital-scene.js",
+    for name in ("index.html", "flight.css", "flight.js", "flat-map.js", "celestial.js", "tour.js", "orbital-scene.js",
                  "startup-map.webp", "startup-map.json", "dalian-districts.geojson", "moon-lroc-2k.jpg",
                  "satellite-v2.png", "satellite-normal.png", "stations.js", "stations.css", "stations.json",
                  "station-pin.png", "embed.html", "embed.js", "THIRD_PARTY_NOTICES.txt"):
